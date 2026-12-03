@@ -1,0 +1,10 @@
+{
+    auto_https disable_redirects
+}
+
+https://localhost, https://127.0.0.1 {
+    tls internal
+    reverse_proxy app:8000 {
+        flush_interval -1
+    }
+}

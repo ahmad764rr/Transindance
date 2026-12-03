@@ -12,6 +12,9 @@
   <script src="/research.js" defer></script>
   <script src="/review.js" defer></script>
   <script src="/math-notes.js" defer></script>
+  <script src="/vendor/react/react.min.js" defer></script>
+  <script src="/vendor/react/react-dom.min.js" defer></script>
+  <script src="/platform-ui.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main-content">Skip to workspace</a>
@@ -33,6 +36,8 @@
         <button class="primary" id="auth-submit">Create account</button>
       </form>
       <button class="plain auth-switch" id="auth-switch" type="button">Already registered? Sign in</button>
+      <a href="/auth/github" class="secondary" id="github-sign-in" hidden>Sign in with GitHub</a>
+      <footer class="legal-links"><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a></footer>
     </div>
   </section>
 
@@ -48,6 +53,8 @@
         </div>
       </div>
       <button class="secondary" id="guide-open">Quick start guide</button>
+      <button class="secondary" id="site-admin" type="button" hidden>Manage accounts</button>
+      <footer class="legal-links"><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a></footer>
       <div class="account-footer">
         <span class="avatar" id="avatar" aria-hidden="true"></span>
         <div><strong id="profile-name"></strong><button class="plain" id="logout" type="button">Sign out</button></div>
@@ -77,6 +84,8 @@
               <button class="plain" id="compare-open" type="button">Compare records</button>
               <button class="plain" id="equipment-open" type="button">Equipment log</button>
               <button class="plain" id="invite-button" type="button">Invite teammate</button>
+              <button class="plain" id="workspace-manage" type="button" hidden>Manage workspace</button>
+              <button class="plain" id="workspace-analytics" type="button" hidden>Activity dashboard</button>
             </div>
           </details>
         </nav>
@@ -127,6 +136,11 @@
         </div>
         </details><div class="timeline-summary"><span id="result-count" role="status"></span><span id="period-label"></span></div>
         <div id="timeline"></div>
+        <nav id="timeline-pagination" class="workspace-review" aria-label="Timeline pages" hidden>
+          <button type="button" class="secondary" id="timeline-prev">Previous</button>
+          <span id="timeline-page" role="status"></span>
+          <button type="button" class="secondary" id="timeline-next">Next</button>
+        </nav>
         </div>
       </section>
     </main>
@@ -204,6 +218,7 @@
         <p class="form-error" id="file-error" role="status"></p>
       </fieldset>
       </details>
+      <label id="upload-progress-label" hidden>Sending files <progress id="upload-progress" max="100"></progress></label>
       <p class="form-error" role="alert"></p>
       <div class="dialog-actions">
         <button class="secondary" type="button" data-close>Cancel</button>
@@ -242,5 +257,9 @@
   <div class="detail-header"><h2 id="review-title"></h2><button class="secondary" data-close>Close</button></div>
   <div id="review-content"></div>
 </dialog>
+  <dialog id="platform-dialog" class="wide-dialog" aria-labelledby="platform-title">
+    <div class="detail-header"><h2 id="platform-title"></h2><button class="secondary" type="button" data-close>Close</button></div>
+    <div id="platform-root"></div>
+  </dialog>
 </body>
 </html>

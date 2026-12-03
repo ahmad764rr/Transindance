@@ -55,7 +55,7 @@ def seed_motor(database):
         maya, omar = people
         workspace = db.execute("INSERT INTO workspaces(name,invite_code) VALUES(?,?)",
                                (WORKSPACE,secrets.token_urlsafe(15))).lastrowid
-        db.executemany("INSERT INTO members VALUES (?,?)", [(workspace,person) for person in people])
+        db.executemany("INSERT INTO members(workspace_id,user_id,role) VALUES (?,?,?)", [(workspace,maya,"owner"),(workspace,omar,"editor")])
         handler = object.__new__(Handler)
         day = date.today()
         ids = []
@@ -135,7 +135,7 @@ def seed(database):
             return
         workspace = db.execute("INSERT INTO workspaces(name,invite_code) VALUES(?,?)",
                                (MIRROR_WORKSPACE,secrets.token_urlsafe(15))).lastrowid
-        db.executemany("INSERT INTO members VALUES (?,?)", [(workspace,person) for person in (maya,omar)])
+        db.executemany("INSERT INTO members(workspace_id,user_id,role) VALUES (?,?,?)", [(workspace,maya,"owner"),(workspace,omar,"editor")])
         handler = object.__new__(Handler)
         day = date.today()
         problem = "Can a local command-to-displacement model predict the mirror response in both sweep directions?"
@@ -230,7 +230,7 @@ def seed_math(database):
             return
         workspace = db.execute("INSERT INTO workspaces(name,invite_code) VALUES(?,?)",
                                (workspace_name,secrets.token_urlsafe(15))).lastrowid
-        db.executemany("INSERT INTO members VALUES (?,?)", [(workspace,member) for member in (maya,omar)])
+        db.executemany("INSERT INTO members(workspace_id,user_id,role) VALUES (?,?,?)", [(workspace,maya,"owner"),(workspace,omar,"editor")])
         handler = object.__new__(Handler)
         common = {"project":"Finite series", "performed_on":date.today().isoformat(),
                   "problem":"How can we derive the sum of the first n positive integers?",

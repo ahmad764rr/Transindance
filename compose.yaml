@@ -1,0 +1,34 @@
+services:
+  app:
+    build: .
+    environment:
+      LABTRACE_DATABASE: /data/labtrace.sqlite3
+      LABTRACE_HOST: 0.0.0.0
+      LABTRACE_PORT: 8000
+      LABTRACE_PUBLIC_URL: ${LABTRACE_PUBLIC_URL:-https://localhost:8443}
+      LABTRACE_DEMO: ${LABTRACE_DEMO:-0}
+      LABTRACE_ADMIN_EMAIL: ${LABTRACE_ADMIN_EMAIL:-}
+      LABTRACE_ADMIN_PASSWORD: ${LABTRACE_ADMIN_PASSWORD:-}
+      LABTRACE_GITHUB_CLIENT_ID: ${LABTRACE_GITHUB_CLIENT_ID:-}
+      LABTRACE_GITHUB_CLIENT_SECRET: ${LABTRACE_GITHUB_CLIENT_SECRET:-}
+      LABTRACE_SECRET_KEY: ${LABTRACE_SECRET_KEY:-}
+    volumes:
+      - labtrace-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/capabilities', timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+  https:
+    image: caddy:2-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+volumes:
+  labtrace-data:
+  caddy-data:

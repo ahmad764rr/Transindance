@@ -75,7 +75,7 @@ function parseCsv(text) {
 }
 
 async function readCsv(file) {
-  const response = await fetch("/api/attachments/" + file.id);
+  const response = await fetch(attachmentUrl(file));
   if (!response.ok) throw new Error("Could not open " + file.name + ".");
   return parseCsv(await response.text());
 }
@@ -177,7 +177,8 @@ function openCsv(file) {
 }
 
 function csvFiles(record, revision) {
-  return record.attachments.filter(file => file.revision <= revision && /\.csv$/i.test(file.name));
+  return record.attachments.filter(file => attachmentAvailable(file,revision) && /\.csv$/i.test(file.name))
+    .map(file => ({...file,asOf:revision}));
 }
 
 function stepMetrics(data) {
@@ -352,7 +353,8 @@ async function comparison(parent, left, right, tolerance = "") {
       if (item[key]) panel.append(detailSection(label, item[key]));
     }
     if (item.latex) panel.append(mathPaper(item.latex));
-    const photos = full[i].attachments.filter(file => file.photo_type && file.revision <= item.revision);
+    const photos = full[i].attachments.filter(file => file.photo_type && attachmentAvailable(file,item.revision))
+      .map(file => ({...file,asOf:item.revision}));
     if (photos.length) panel.append(photoGallery(photos));
     const files = csvFiles(full[i], item.revision);
     grid.append(panel);
@@ -370,7 +372,8 @@ async function comparison(parent, left, right, tolerance = "") {
     try {
       const datasets = await Promise.all(selectors.map((control,i) => {
         const id = Number(control.value);
-        return readCsv(full[i].attachments.find(file => file.id === id)).then(data => ({name:records[i].title, data}));
+        return readCsv({...full[i].attachments.find(file => file.id === id),asOf:records[i].revision})
+          .then(data => ({name:records[i].title, data}));
       }));
       if (request !== generation) return;
       graph.replaceChildren();
@@ -500,7 +503,7 @@ async function openPhotoNotes(photo, fromReview = reviewDialog.open) {
   const visual = element("div", undefined, "annotated-photo");
   const image = element("img");
   image.alt = photo.caption || photo.name;
-  image.src = "/api/attachments/" + photo.id + "/photo";
+  image.src = attachmentUrl(photo,true);
   visual.append(image);
   const list = element("section", undefined, "detail-section");
   list.append(element("h3", "Photo annotations"));

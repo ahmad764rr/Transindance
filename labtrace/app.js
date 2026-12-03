@@ -11,6 +11,8 @@ const state = {
   signup: true,
 };
 const timeline = $("#timeline");
+const platform42 = Boolean(document.querySelector('meta[name="labtrace-platform"]'));
+let timelinePage = 1;
 const detailDialog = $("#detail-dialog");
 const experimentDialog = $("#experiment-dialog");
 const experimentForm = $("#experiment-form");
@@ -98,6 +100,7 @@ function showAccount(user) {
     $("#profile-name").textContent = user.name;
     $("#avatar").textContent = Array.from(user.name)[0].toLocaleUpperCase();
   }
+  if (typeof syncPlatformAccount === "function") syncPlatformAccount();
 }
 
 async function openWorkspaceList(preferredId) {
@@ -125,16 +128,21 @@ async function openWorkspace(workspace) {
   $("#workspace").hidden = !workspace;
   $("#onboarding").hidden = Boolean(workspace);
   $("#notice").hidden = true;
-  if (!workspace) return;
+  if (!workspace) {
+    if (typeof syncPlatformWorkspace === "function") syncPlatformWorkspace();
+    return;
+  }
   localStorage.setItem("labtrace.workspace." + state.user.id,workspace.id);
   $("#workspace-name").textContent = workspace.name;
   $("#search").value = "";
+  timelinePage = 1;
   $("#project-filter").replaceChildren(new Option("All projects", ""));
   $("#period").value = "recent";
   $("#custom-dates").hidden = true;
   delete timeline.dataset.records;
   timeline.textContent = "Loading experiments…";
   await loadTimeline();
+  if (typeof syncPlatformWorkspace === "function") syncPlatformWorkspace();
   const savedView = localStorage.getItem("labtrace.view." + state.user.id + "." + workspace.id);
   if (workspace.id === state.workspace?.id && (savedView === "math" || (!savedView && workspace.name === "Mathematics Notebook · Demo")) && typeof openMathematicsView === "function") {
     await openMathematicsView();
@@ -143,6 +151,10 @@ async function openWorkspace(workspace) {
 
 function renderTimeline(experiments) {
   experiments = visibleRuns(experiments);
+  if (typeof renderReactTimeline === "function") {
+    renderReactTimeline(experiments);
+    return;
+  }
   const count = experiments.length;
   $("#result-count").textContent = `${count} ${count === 1 ? "experiment" : "experiments"}`;
   timeline.replaceChildren();
@@ -222,11 +234,31 @@ async function loadTimeline() {
     return;
   }
   const params = new URLSearchParams({ start, end, project, q });
+  if (platform42) {
+    params.set("page",String(timelinePage));
+    params.set("order",$("#order").value);
+    params.set("kind",$("#timeline-kind").value);
+    if ($("#scope").value === "mine") params.set("author",String(state.user.id));
+    if ($("#scope").value === "saved") {
+      const prefix = bookmarkKey("");
+      const bookmarks = Object.keys(localStorage).filter(key => key.startsWith(prefix))
+        .map(key => key.slice(prefix.length)).filter(id => /^[0-9]+$/.test(id)).slice(0,300);
+      for (const id of bookmarks.length ? bookmarks : ["0"]) params.append("bookmarks",id);
+    }
+  }
   const data = await api(`/api/workspaces/${state.workspace.id}/experiments?${params}`);
   if (request !== state.timelineRequest) return;
   if (JSON.stringify(data.experiments) !== timeline.dataset.records) {
     renderTimeline(data.experiments);
     timeline.dataset.records = JSON.stringify(data.experiments);
+  }
+  if (platform42 && data.pages) {
+    timelinePage = data.page;
+    $("#result-count").textContent = data.total + (data.total === 1 ? " record" : " records");
+    $("#timeline-pagination").hidden = data.pages < 2;
+    $("#timeline-page").textContent = "Page " + data.page + " of " + data.pages;
+    $("#timeline-prev").disabled = data.page <= 1;
+    $("#timeline-next").disabled = data.page >= data.pages;
   }
   const visibleProjects = Array.from(projectFilter.options).slice(1).map((option) => option.value);
   if (JSON.stringify(data.projects) !== JSON.stringify(visibleProjects)) {
@@ -259,13 +291,22 @@ function renderComments(comments) {
   }
 }
 
+function attachmentAvailable(file,revision) {
+  return file.revision <= revision && (!file.removed_revision || revision < file.removed_revision);
+}
+
+function attachmentUrl(file, preview = false) {
+  const suffix = preview ? (file.photo_type ? "/photo" : "/preview") : "";
+  return "/api/attachments/" + file.id + suffix + (file.asOf ? "?revision=" + file.asOf : "");
+}
+
 function photoGallery(photos) {
   const gallery = element("div", undefined, "photo-gallery");
   for (const photo of photos) {
-    const url = "/api/attachments/" + photo.id;
+    const url = attachmentUrl(photo);
     const figure = element("figure", undefined, "photo-card");
     const open = element("a", undefined, "photo-open");
-    open.href = url + "/photo";
+    open.href = attachmentUrl(photo,true);
     open.target = "_blank";
     open.rel = "noopener";
     open.setAttribute("aria-label", "Open full-size photo: " + (photo.caption || photo.name));
@@ -351,8 +392,9 @@ function renderDetail(record) {
   const body = $("#detail-body");
   const files = element("section", undefined, "detail-section");
   files.append(element("h3", "Supporting files"));
-  const photos = record.attachments.filter(file => file.photo_type);
-  const documents = record.attachments.filter(file => !file.photo_type);
+  const active = record.attachments.filter(file => attachmentAvailable(file,record.revision));
+  const photos = active.filter(file => file.photo_type);
+  const documents = active.filter(file => !file.photo_type);
   for (const file of documents) {
     const link = element("a", file.name);
     link.href = `/api/attachments/${file.id}`;
@@ -360,6 +402,13 @@ function renderDetail(record) {
     const size = file.size < 1024 ? `${file.size} B` : `${Math.round(file.size / 1024)} KiB`;
     item.append(link, element("span", `${size} · r${file.revision}`));
     if (/\.csv$/i.test(file.name)) item.append(button("Preview and plot", "plain", () => openCsv(file)));
+    else if (/\.(pdf|txt|tex|md|json|tsv|log|bib)$/i.test(file.name)) {
+      const preview = element("a","Preview","plain");
+      preview.href = attachmentUrl(file,true);
+      preview.target = "_blank";
+      preview.rel = "noopener";
+      item.append(preview);
+    }
     files.append(item);
   }
   const history = element("section", undefined, "detail-section");
@@ -391,6 +440,21 @@ function renderDetail(record) {
     body.append(section);
   }
   if (documents.length) body.append(files);
+  if (active.length && platform42 && state.workspace?.role !== "viewer") {
+    const manage = element("details",undefined,"advanced");
+    manage.append(element("summary","Manage attachments"));
+    for (const file of active) {
+      const row = element("div",undefined,"file-row");
+      row.append(element("span",file.name));
+      taskButton(row,"Remove " + file.name,async () => {
+        if (!window.confirm("Remove this file from the current record? Earlier revisions will keep their copy.")) return;
+        await api("/api/attachments/" + file.id + "/remove","DELETE",{revision:record.revision});
+        await Promise.all([openDetail(record.id),loadTimeline()]);
+      });
+      manage.append(row);
+    }
+    body.append(manage);
+  }
   if (record.related.length) {
     const related = element("section", undefined, "detail-section");
     related.append(element("h3", "Experiments on the same problem"));
@@ -457,6 +521,7 @@ async function openDetail(id) {
   const record = await api(`/api/experiments/${id}`);
   if (request !== state.detailRequest || record.workspace_id !== state.workspace?.id) return;
   state.detail = record;
+  $("#comment-form").hidden = state.workspace?.role === "viewer";
   $("#comment-form").reset();
   $("#comment-form .form-error").textContent = "";
   renderDetail(record);
@@ -465,6 +530,10 @@ async function openDetail(id) {
 }
 
 function openExperimentForm(record = null) {
+  if (state.workspace?.role === "viewer") {
+    notify("Viewers can read records. Ask the workspace owner for editor access.");
+    return;
+  }
   state.editing = record;
   experimentForm.reset();
   $("#record-extra").open = false;
@@ -504,6 +573,7 @@ submit(experimentForm, async (data) => {
   if (files.length > 3 || files.some((file) => file.size > 5 * 1024 * 1024)) {
     throw new Error("Choose up to three files of 5 MiB or less each.");
   }
+  if (files.length && typeof validateUploadSelection === "function") await validateUploadSelection(files,photoControl.files);
   const payload = Object.fromEntries(data);
   payload.inputs = Array.from($("#record-inputs").selectedOptions, option => option.value).join(" ");
   delete payload.photos;
@@ -516,7 +586,9 @@ submit(experimentForm, async (data) => {
   const editing = state.editing;
   const route = editing ? `/api/experiments/${editing.id}` : `/api/workspaces/${state.workspace.id}/experiments`;
   if (editing) payload.revision = editing.revision;
-  const saved = await api(route, editing ? "PUT" : "POST", payload);
+  const saved = files.length && typeof uploadRecord === "function"
+    ? await uploadRecord(route, editing ? "PUT" : "POST", payload)
+    : await api(route, editing ? "PUT" : "POST", payload);
   await clearDraft().catch(() => {});
   experimentDialog.close();
   const reopen = !$("#math-library-view").hidden && typeof openMathematicsView === "function"
@@ -625,15 +697,19 @@ detailDialog.addEventListener("close", () => {
 });
 
 let filterTimer;
+function reloadTimelineFilter() {
+  timelinePage = 1;
+  delete timeline.dataset.records;
+  return loadTimeline().catch(notify);
+}
 $("#search").addEventListener("input", () => {
   clearTimeout(filterTimer);
-  filterTimer = setTimeout(() => loadTimeline().catch(notify), 180);
+  filterTimer = setTimeout(reloadTimelineFilter, 180);
 });
 for (const selector of ["#project-filter", "#period", "#from-date", "#through-date"]) {
   $(selector).addEventListener("change", () => {
     $("#custom-dates").hidden = $("#period").value !== "custom";
-    delete timeline.dataset.records;
-    loadTimeline().catch(notify);
+    reloadTimelineFilter();
   });
 }
 
@@ -648,6 +724,7 @@ async function initialize() {
 function bookmarkKey(id) { return "labtrace.bookmark." + state.user.id + "." + id; }
 function isSaved(id) { return localStorage.getItem(bookmarkKey(id)) === "1"; }
 function visibleRuns(records) {
+  if (platform42) return records;
   const kind = $("#timeline-kind").value;
   if (kind) records = records.filter(record => record.kind === kind);
   const scope = $("#scope").value;
@@ -669,8 +746,11 @@ async function copyText(text) {
     window.prompt("Copy this text", text);
   }
 }
-for (const id of ["#scope", "#order"]) $(id).onchange = () => renderTimeline(JSON.parse(timeline.dataset.records || "[]"));
-$("#timeline-kind").onchange = () => renderTimeline(JSON.parse(timeline.dataset.records || "[]"));
+for (const id of ["#scope", "#order", "#timeline-kind"]) {
+  $(id).onchange = () => platform42 ? reloadTimelineFilter() : renderTimeline(JSON.parse(timeline.dataset.records || "[]"));
+}
+$("#timeline-prev").onclick = () => { timelinePage--; loadTimeline().catch(notify); };
+$("#timeline-next").onclick = () => { timelinePage++; loadTimeline().catch(notify); };
 $("#reset-filters").onclick = () => {
   $("#scope").value = "all";
   $("#timeline-kind").value = "";
@@ -781,7 +861,7 @@ document.addEventListener("keydown",event => {
 });
 
 setInterval(() => {
-  if (!state.workspace || document.hidden) return;
+  if (platform42 || !state.workspace || document.hidden) return;
   Promise.all([loadTimeline(), refreshComments()]).catch((error) => {
     if (error.status === 401) {
       for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();

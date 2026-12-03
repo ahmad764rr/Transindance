@@ -149,12 +149,13 @@ async function showLibrary(focusId, activeSection, direction) {
       try {
         const full = await api("/api/experiments/" + item.id);
         files.replaceChildren();
-        const attachments = full.attachments.filter(file => file.revision <= item.revision);
+        const attachments = full.attachments.filter(file => attachmentAvailable(file,item.revision))
+          .map(file => ({...file, asOf:item.revision}));
         const photos = attachments.filter(file => file.photo_type);
         if (photos.length) files.append(photoGallery(photos));
         for (const file of attachments.filter(file => !file.photo_type)) {
           const link = element("a",file.name,"file-row");
-          link.href = "/api/attachments/" + file.id;
+          link.href = attachmentUrl(file);
           files.append(link);
         }
         files.dataset.loaded = "1";

@@ -1,13 +1,16 @@
 import argparse
 import base64
 import binascii
+import csv
 import hashlib
 import hmac
+import io
 import json
 import re
 import secrets
 import socket
 import sqlite3
+import zipfile
 from contextlib import closing
 from datetime import date
 from http import HTTPStatus
@@ -22,6 +25,11 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_BODY_BYTES = 24 * 1024 * 1024
 FIELDS = ("project", "title", "performed_on", "problem", "method", "results")
 STATIC = {
+    "/platform-ui.js": ("platform-ui.js", "text/javascript; charset=utf-8"),
+    "/privacy.html": ("privacy.html", "text/html; charset=utf-8"),
+    "/terms.html": ("terms.html", "text/html; charset=utf-8"),
+    "/vendor/react/react.min.js": ("vendor/react/react.min.js", "text/javascript; charset=utf-8"),
+    "/vendor/react/react-dom.min.js": ("vendor/react/react-dom.min.js", "text/javascript; charset=utf-8"),
     "/math-notes.js": ("math-notes.js", "text/javascript; charset=utf-8"),
     "/vendor/katex/katex.min.js": ("vendor/katex/katex.min.js", "text/javascript; charset=utf-8"),
     "/vendor/katex/auto-render.min.js": ("vendor/katex/auto-render.min.js", "text/javascript; charset=utf-8"),
@@ -95,6 +103,16 @@ CREATE TABLE IF NOT EXISTS comments (
     author_id INTEGER NOT NULL REFERENCES users(id), body TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+CREATE TABLE IF NOT EXISTS oauth_accounts (
+    provider TEXT NOT NULL, subject TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(provider, subject)
+);
+CREATE TABLE IF NOT EXISTS workspace_activity (
+    id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    actor_id INTEGER NOT NULL REFERENCES users(id), action TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS workspace_activity_by_date ON workspace_activity(workspace_id,created_at);
 """
 
 
@@ -153,6 +171,60 @@ def photo_type(content):
     return None
 
 
+def validate_attachment(name, content):
+    extension = Path(name).suffix.lower()
+    photos = {".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png",".webp":"image/webp"}
+    if extension in photos:
+        valid = photo_type(content) == photos[extension]
+    elif extension == ".pdf":
+        valid = content.startswith(b"%PDF-")
+    elif extension in (".zip",".docx",".xlsx",".odt",".ods"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(content)) as archive:
+                entries = set(archive.namelist())
+            required = {".docx":"word/document.xml",".xlsx":"xl/workbook.xml",".odt":"content.xml",".ods":"content.xml"}
+            valid = extension == ".zip" or required[extension] in entries
+        except (zipfile.BadZipFile,ValueError):
+            valid = False
+    elif extension in (".txt",".md",".tex",".bib",".csv",".tsv",".json",".py",".js",".css",".html",".c",".cpp",".h",".m",".log",".ipynb"):
+        try:
+            source = content.decode("utf-8-sig")
+            valid = "\0" not in source
+            if extension in (".json",".ipynb"):
+                json.loads(source)
+            elif extension in (".csv",".tsv"):
+                rows = csv.reader(io.StringIO(source),delimiter="," if extension == ".csv" else "\t",strict=True)
+                header = next(rows,[])
+                valid = bool(header) and all(len(row) == len(header) for row in rows if row)
+        except (UnicodeError, ValueError, csv.Error, RecursionError):
+            valid = False
+    else:
+        fail(400,f"{name} is not a supported attachment type.")
+    if not valid:
+        fail(400,f"{name} does not match its file format.")
+
+
+def initialize_database(database):
+    with closing(db_connection(database)) as db:
+        db.execute("PRAGMA journal_mode = WAL")
+        db.executescript(SCHEMA)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            additions = {
+                "attachments": {"caption": "TEXT NOT NULL DEFAULT ''", "removed_revision": "INTEGER"},
+                "users": {"site_role": "TEXT NOT NULL DEFAULT 'member'", "active": "INTEGER NOT NULL DEFAULT 1"},
+                "members": {"role": "TEXT NOT NULL DEFAULT 'editor'"},
+            }
+            for table, fields in additions.items():
+                columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+                for name, definition in fields.items():
+                    if name not in columns:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+                if table == "members" and "role" not in columns:
+                    db.execute("""UPDATE members SET role='owner' WHERE rowid IN
+                                  (SELECT min(rowid) FROM members GROUP BY workspace_id)""")
+
+
 class LabServer(ThreadingHTTPServer):
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -167,14 +239,7 @@ class LabServer(ThreadingHTTPServer):
             path: ((ROOT / filename).read_bytes(), content_type)
             for path, (filename, content_type) in STATIC.items()
         }
-        with closing(db_connection(database)) as db:
-            db.execute("PRAGMA journal_mode = WAL")
-            db.executescript(SCHEMA)
-            with db:
-                db.execute("BEGIN IMMEDIATE")
-                columns = {column["name"] for column in db.execute("PRAGMA table_info(attachments)")}
-                if "caption" not in columns:
-                    db.execute("ALTER TABLE attachments ADD COLUMN caption TEXT NOT NULL DEFAULT ''")
+        initialize_database(database)
         super().__init__(address, Handler)
 
 
@@ -257,8 +322,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def current_user(self, db):
         return db.execute(
-            """SELECT users.id, name, email FROM sessions JOIN users ON users.id = user_id
-               WHERE token_hash = ? AND expires_at > datetime('now')""",
+            """SELECT users.id, name, email, site_role FROM sessions JOIN users ON users.id = user_id
+               WHERE token_hash = ? AND expires_at > datetime('now') AND users.active=1""",
             (token_hash(self.session_token()),),
         ).fetchone()
 
@@ -279,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
             except sqlite3.IntegrityError:
                 fail(409, "An account already uses that email address.")
         else:
-            account = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+            account = db.execute("SELECT * FROM users WHERE email = ? AND active=1", (email,)).fetchone()
             salt = account["salt"] if account else bytes(16)
             candidate = password_hash(password, salt)
             if not account or not hmac.compare_digest(candidate, account["password_hash"]):
@@ -303,12 +368,12 @@ class Handler(BaseHTTPRequestHandler):
         review = re.fullmatch(r"/api/workspaces/([0-9]{1,15})/review", path)
         if review:
             workspace = int(review[1])
-            self.require_member(db, user["id"], workspace)
+            self.require_member(db, user["id"], workspace, write=method != "GET")
             return self.review(db, workspace, user["id"], method)
         research = re.fullmatch(r"/api/workspaces/([0-9]{1,15})/research", path)
         if research:
             workspace = int(research[1])
-            self.require_member(db, user["id"], workspace)
+            self.require_member(db, user["id"], workspace, write=method != "GET")
             return self.research(db, workspace, user["id"], method)
         if method == "POST" and path == "/api/logout":
             db.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash(self.session_token()),))
@@ -317,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/workspaces":
             if method == "GET":
                 return [dict(row) for row in db.execute(
-                    """SELECT w.* FROM workspaces w JOIN members m ON w.id = m.workspace_id
+                    """SELECT w.*, m.role FROM workspaces w JOIN members m ON w.id = m.workspace_id
                        WHERE m.user_id = ? ORDER BY w.name, w.id""", (user["id"],)
                 )]
             if method == "POST":
@@ -325,19 +390,19 @@ class Handler(BaseHTTPRequestHandler):
                 workspace_id = db.execute(
                     "INSERT INTO workspaces (name, invite_code) VALUES (?, ?)", (name, secrets.token_urlsafe(15))
                 ).lastrowid
-                db.execute("INSERT INTO members VALUES (?, ?)", (workspace_id, user["id"]))
+                db.execute("INSERT INTO members(workspace_id,user_id,role) VALUES (?, ?, 'owner')", (workspace_id, user["id"]))
                 return {"id": workspace_id}
         if method == "POST" and path == "/api/join":
             invite = field(self.body(), "code", 50)
             workspace = db.execute("SELECT id FROM workspaces WHERE invite_code = ?", (invite,)).fetchone()
             if not workspace:
                 fail(404, "That invite code was not found.")
-            db.execute("INSERT OR IGNORE INTO members VALUES (?, ?)", (workspace["id"], user["id"]))
+            db.execute("INSERT OR IGNORE INTO members(workspace_id,user_id) VALUES (?, ?)", (workspace["id"], user["id"]))
             return {"id": workspace["id"]}
         route = re.fullmatch(r"/api/workspaces/([0-9]{1,15})/experiments", path)
         if route:
             workspace_id = int(route[1])
-            self.require_member(db, user["id"], workspace_id)
+            self.require_member(db, user["id"], workspace_id, write=method != "GET")
             if method == "GET":
                 return self.timeline(db, workspace_id, query)
             if method == "POST":
@@ -345,6 +410,8 @@ class Handler(BaseHTTPRequestHandler):
         route = re.fullmatch(r"/api/experiments/([0-9]{1,15})(/comments)?", path)
         if route:
             experiment = self.experiment(db, int(route[1]), user["id"])
+            if method != "GET":
+                self.require_member(db, user["id"], experiment["workspace_id"], write=True)
             if not route[2]:
                 if method == "GET":
                     return self.detail(db, experiment)
@@ -355,32 +422,53 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("INSERT INTO comments (experiment_id, author_id, body) VALUES (?, ?, ?)",
                            (experiment["id"], user["id"], text))
                 return {"ok": True}
-        route = re.fullmatch(r"/api/attachments/([0-9]{1,15})(/photo)?", path)
+        route = re.fullmatch(r"/api/attachments/([0-9]{1,15})(/photo|/preview)?", path)
         if route and method == "GET":
             attachment = db.execute(
-                """SELECT a.name, a.content FROM attachments a
+                """SELECT a.name, a.content, a.revision, a.removed_revision, e.revision AS current_revision FROM attachments a
                    JOIN experiments e ON e.id = a.experiment_id
                    JOIN members m ON m.workspace_id = e.workspace_id
                    WHERE a.id = ? AND m.user_id = ?""", (int(route[1]), user["id"])
             ).fetchone()
             if not attachment:
                 fail(404, "Attachment not found.")
+            revision = query.get("revision", [str(attachment["current_revision"])])[0]
+            if not re.fullmatch(r"[0-9]{1,15}", revision):
+                fail(400, "Invalid attachment revision.")
+            revision = int(revision)
+            if not attachment["revision"] <= revision <= attachment["current_revision"] or (
+                attachment["removed_revision"] is not None and revision >= attachment["removed_revision"]
+            ):
+                fail(404, "Attachment was unavailable at this revision.")
             content = attachment["content"]
             self.file_type = "application/octet-stream"
             disposition = "attachment"
-            if route[2]:
+            if route[2] == "/photo":
                 self.file_type = photo_type(content)
                 if not self.file_type:
                     fail(404, "Photo not found.")
+                disposition = "inline"
+            elif route[2] == "/preview":
+                suffix = Path(attachment["name"]).suffix.lower()
+                if suffix == ".pdf" and content.startswith(b"%PDF-"):
+                    self.file_type = "application/pdf"
+                elif suffix in (".txt",".tex",".md",".json",".tsv",".log",".bib"):
+                    self.file_type = "text/plain; charset=utf-8"
+                else:
+                    fail(404, "This file has no inline preview.")
                 disposition = "inline"
             self.download_header = disposition + "; filename*=UTF-8''" + quote(attachment["name"], safe="")
             return content
         fail(404, "This resource was not found.")
 
-    def require_member(self, db, user_id, workspace_id):
-        if not db.execute("SELECT 1 FROM members WHERE workspace_id = ? AND user_id = ?",
-                          (workspace_id, user_id)).fetchone():
+    def require_member(self, db, user_id, workspace_id, write=False):
+        member = db.execute("SELECT role FROM members WHERE workspace_id = ? AND user_id = ?",
+                            (workspace_id, user_id)).fetchone()
+        if not member:
             fail(404, "Workspace not found.")
+        if write and member["role"] == "viewer":
+            fail(403, "Viewers can read records. An editor or owner can change them.")
+        return member["role"]
 
     def experiment(self, db, experiment_id, user_id):
         experiment = db.execute(
@@ -406,25 +494,43 @@ class Handler(BaseHTTPRequestHandler):
         )]
         search = query.get("q", [""])[0].strip()[:150].lower()
         project = query.get("project", [""])[0]
-        rows = db.execute(
-            """SELECT e.id, e.author_id, title, project, performed_on, problem, results, u.name AS author,
+        per_page = 15
+        requested = query.get("page", [""])[0]
+        page = max(1,int(requested)) if re.fullmatch(r"[0-9]{1,7}", requested) else 1
+        order = "ASC" if query.get("order", [""])[0] == "old" else "DESC"
+        kind = query.get("kind", [""])[0][:40]
+        author = query.get("author", [""])[0]
+        author_id = int(author) if re.fullmatch(r"[0-9]{1,15}", author) else 0
+        bookmarked = query.get("bookmarks", [])
+        if len(bookmarked) > 300 or any(not re.fullmatch(r"[0-9]{1,15}", item) for item in bookmarked):
+            fail(400, "Invalid bookmark filter.")
+        scope = "AND id IN (" + ",".join("?" for _ in bookmarked) + ")" if bookmarked else ""
+        base = """WITH matches AS (
+                  SELECT e.id, e.author_id, title, project, performed_on, problem, results, u.name AS author,
                       COALESCE((SELECT NULLIF(json_extract(r.snapshot,'$.kind'),'') FROM revisions r
                         WHERE r.experiment_id=e.id AND r.revision=e.revision),'Experiment') AS kind,
                       (SELECT count(*) FROM comments c WHERE c.experiment_id = e.id) AS comment_count,
-                      (SELECT count(*) FROM attachments a WHERE a.experiment_id = e.id) AS file_count
+                      (SELECT count(*) FROM attachments a WHERE a.experiment_id = e.id AND removed_revision IS NULL) AS file_count
                FROM experiments e JOIN users u ON u.id = e.author_id
                WHERE workspace_id = ? AND (? = '' OR performed_on >= ?) AND (? = '' OR performed_on <= ?)
                  AND (? = '' OR project = ?)
                  AND instr(lower(title || ' ' || problem || ' ' || results || ' ' || project), ?) > 0
-               ORDER BY performed_on DESC, e.id DESC""",
-            (workspace_id, start, start, end, end, project, project, search),
-        )
+               ) SELECT * FROM matches WHERE (?='' OR kind=?) AND (?=0 OR author_id=?) """ + scope
+        values = (workspace_id,start,start,end,end,project,project,search,kind,kind,author_id,author_id,*bookmarked)
+        if requested:
+            total = db.execute("SELECT count(*) FROM (" + base + ")",values).fetchone()[0]
+            pages = max(1,(total+per_page-1)//per_page)
+            page = min(page,pages)
+            rows = db.execute(f"{base} ORDER BY performed_on {order}, id {order} LIMIT ? OFFSET ?",
+                              (*values,per_page,(page-1)*per_page))
+            return {"experiments":[dict(row) for row in rows],"projects":projects,"page":page,"pages":pages,"total":total}
+        rows = db.execute(f"{base} ORDER BY performed_on {order}, id {order}",values)
         return {"experiments": [dict(row) for row in rows], "projects": projects}
 
     def detail(self, db, experiment):
         experiment_id = experiment["id"]
         attachments = db.execute(
-            """SELECT id, name, revision, caption, length(content) AS size, substr(content,1,12) AS header
+            """SELECT id, name, revision, removed_revision, caption, length(content) AS size, substr(content,1,12) AS header
                FROM attachments WHERE experiment_id = ? ORDER BY id""",
             (experiment_id,),
         )
@@ -444,7 +550,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         return {
             **dict(experiment),
-            "attachments": [{**{key: row[key] for key in ("id", "name", "revision", "caption", "size")},
+            "attachments": [{**{key: row[key] for key in ("id", "name", "revision", "removed_revision", "caption", "size")},
                              "photo_type": photo_type(row["header"])} for row in attachments],
             "comments": [dict(row) for row in comments],
             "revisions": [{**dict(row), "snapshot": json.loads(row["snapshot"])} for row in revisions],
@@ -716,6 +822,7 @@ class Handler(BaseHTTPRequestHandler):
                 fail(400, "Invalid attachment content.")
             if len(content) > MAX_FILE_BYTES:
                 fail(413, "Each attachment must be at most 5 MiB.")
+            validate_attachment(name,content)
             caption = field(file, "caption", 300, required=False)
             if (file.get("photo") is True or caption) and not photo_type(content):
                 fail(400, f"{name} must be a JPEG, PNG or WebP image.")

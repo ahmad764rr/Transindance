@@ -186,7 +186,7 @@ function selectMathWriting(record) {
     selectMathWriting(versions.find(item => item.revision === Number(version.value)));
     mathReader.querySelector("select").focus();
   };
-  if (record.revision === record.current) {
+  if (record.revision === record.current && state.workspace?.role !== "viewer") {
     const edit = taskButton(tools,"Edit writing",async () => {
       const full = await api("/api/experiments/" + record.id);
       openExperimentForm(full);
@@ -265,9 +265,9 @@ function selectMathWriting(record) {
     files.dataset.loaded = "true";
     try {
       const full = await api("/api/experiments/" + record.id);
-      for (const file of full.attachments.filter(item => item.revision <= record.revision)) {
+      for (const file of full.attachments.filter(item => attachmentAvailable(item,record.revision))) {
         const link = element("a",file.name,"file-row");
-        link.href = "/api/attachments/" + file.id;
+        link.href = attachmentUrl({...file, asOf:record.revision});
         files.append(link);
       }
     } catch (error) { files.textContent = error.message; delete files.dataset.loaded; }
