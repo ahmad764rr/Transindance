@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LabTrace — Research workspace</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
+  <script src="/vendor/katex/katex.min.js" defer></script>
+  <script src="/vendor/katex/auto-render.min.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/research.js" defer></script>
+  <script src="/review.js" defer></script>
+  <script src="/math-notes.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main-content">Skip to workspace</a>
+  <button class="display-launch secondary" id="display-open">Display settings</button>
+  <section class="welcome" id="welcome" hidden>
+    <div class="welcome-intro">
+      <div class="brand"><span class="mark" aria-hidden="true">L</span> LabTrace</div>
+      <h1>Research,<br>recorded together.</h1>
+      <p>Keep experiments, measurements, and the decisions behind them in one workspace.</p>
+    </div>
+    <div class="account">
+      <h2 id="auth-title">Create your account</h2>
+      <form id="auth-form">
+        <label id="name-field">Name <input name="name" autocomplete="name" maxlength="80" required></label>
+        <label>Email <input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+        <label class="check"><input type="checkbox" id="show-password"> Show password</label><p class="hint" id="password-note">Use at least 10 characters.</p>
+        <p class="form-error" role="alert"></p>
+        <button class="primary" id="auth-submit">Create account</button>
+      </form>
+      <button class="plain auth-switch" id="auth-switch" type="button">Already registered? Sign in</button>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="mark" aria-hidden="true">L</span> LabTrace</div>
+      <div class="sidebar-group">
+        <label for="workspace-select">Workspace</label>
+        <select id="workspace-select" aria-label="Active workspace"></select>
+        <div class="workspace-actions">
+          <button class="plain" type="button" data-workspace="create">New workspace</button>
+          <button class="plain" type="button" data-workspace="join">Join with code</button>
+        </div>
+      </div>
+      <button class="secondary" id="guide-open">Quick start guide</button>
+      <div class="account-footer">
+        <span class="avatar" id="avatar" aria-hidden="true"></span>
+        <div><strong id="profile-name"></strong><button class="plain" id="logout" type="button">Sign out</button></div>
+      </div>
+    </aside>
+
+    <main class="main" id="main-content" tabindex="-1">
+      <section class="empty-workspace" id="onboarding" hidden>
+        <h1>Open a workspace</h1>
+        <p>Create a workspace for your team, or join one with an invite code.</p>
+        <div class="heading-actions">
+          <button class="primary" type="button" data-workspace="create">New workspace</button>
+          <button class="secondary" type="button" data-workspace="join">Join with code</button>
+        </div>
+      </section>
+      <section id="workspace" hidden>
+        <p class="workspace-name" id="workspace-name"></p>
+        <nav class="section-switch" aria-label="Workspace views">
+          <button class="secondary" id="notebook-view" type="button" aria-pressed="true">Lab notebook</button>
+          <button class="secondary" id="mathematics-view" type="button" aria-pressed="false">Mathematics</button>
+          <button class="secondary" id="team-open" type="button">Team</button>
+          <details class="tools-menu" id="workspace-tools">
+            <summary>Workspace tools</summary>
+            <div class="tools-options">
+              <button class="plain" id="overview-open" type="button">Project overview</button>
+              <button class="plain" id="research-open" type="button">Research library</button>
+              <button class="plain" id="compare-open" type="button">Compare records</button>
+              <button class="plain" id="equipment-open" type="button">Equipment log</button>
+              <button class="plain" id="invite-button" type="button">Invite teammate</button>
+            </div>
+          </details>
+        </nav>
+        <section id="math-library-view" hidden aria-labelledby="math-library-title">
+          <div class="page-heading">
+            <div><h1 id="math-library-title">Mathematics</h1></div>
+            <div class="heading-actions"><button class="secondary" id="math-dependency-reviews" type="button">Changes to review</button>
+              <button class="primary" id="math-library-new" type="button">New writing</button></div>
+          </div>
+          <div class="math-library-layout">
+            <aside class="math-catalog" id="math-records" aria-label="Mathematics records">
+              <label>Find writing <input id="math-search" type="search" placeholder="Search titles, authors, or equations"></label>
+              <label>Type <select id="math-type" aria-label="Mathematics record type"></select></label>
+              <p id="math-count" class="hint" role="status"></p>
+              <div id="math-list"></div>
+            </aside>
+            <section id="math-reader" tabindex="-1" aria-label="Math reader"></section>
+          </div>
+        </section>
+        <div id="notebook-content">
+        <div class="page-heading">
+          <div><h1>Lab notebook</h1><p>Browse your team’s records by the date the work was done.</p></div>
+          <div class="heading-actions">
+            <button class="primary" id="new-experiment" type="button">+ New record</button>
+          </div>
+        </div>
+        <div class="filters">
+          <label>Find records <input id="search" type="search" placeholder="Search titles, questions, or results"></label>
+          <label>Project <select id="project-filter" aria-label="Project"><option value="">All projects</option></select></label>
+          <label>Period
+            <select id="period" aria-label="Period">
+              <option value="recent">Last 4 days</option>
+              <option value="all">All dates</option>
+              <option value="custom">Custom dates</option>
+            </select>
+          </label>
+          <div id="custom-dates" hidden>
+            <label>From <input id="from-date" type="date"></label>
+            <label>Through <input id="through-date" type="date"></label>
+          </div>
+        </div>
+        <details class="advanced"><summary>More timeline options</summary><div class="review-tools">
+          <label>Record type <select id="timeline-kind"><option value="">All types</option></select></label>
+          <label>Show <select id="scope"><option value="all">Everyone’s runs</option><option value="mine">My runs</option><option value="saved">Bookmarked runs</option></select></label>
+          <label>Order <select id="order"><option value="new">Newest first</option><option value="old">Oldest first</option></select></label>
+          <button class="plain" id="reset-filters">Reset filters</button>
+          <button class="secondary" id="export-timeline">Export timeline CSV</button>
+        </div>
+        </details><div class="timeline-summary"><span id="result-count" role="status"></span><span id="period-label"></span></div>
+        <div id="timeline"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <dialog id="workspace-dialog" aria-labelledby="workspace-dialog-title">
+    <form id="workspace-form">
+      <h2 id="workspace-dialog-title"></h2>
+      <label id="workspace-value-label" for="workspace-value"></label>
+      <input id="workspace-value" required maxlength="100">
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="secondary" type="button" data-close>Cancel</button>
+        <button class="primary" id="workspace-submit"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="invite-dialog" aria-labelledby="invite-title">
+    <h2 id="invite-title">Invite a teammate</h2>
+    <p class="hint">Share this code with a teammate who has opened the same LabTrace server. They can enter it under Join with code.</p>
+    <label>Workspace invite code <input id="invite-code" readonly></label>
+    <div class="dialog-actions"><button class="primary" type="button" id="copy-invite">Copy invite code</button><button class="secondary" type="button" data-close>Done</button></div>
+  </dialog>
+
+  <dialog class="wide-dialog" id="experiment-dialog" aria-labelledby="experiment-form-title">
+    <form id="experiment-form">
+      <h2 id="experiment-form-title">New experiment</h2>
+      <div class="form-row">
+        <label>Project <input name="project" list="projects" maxlength="100" required></label>
+        <label><span id="record-date-label">Date performed</span> <input name="performed_on" type="date" required></label>
+      </div>
+      <datalist id="projects"></datalist>
+      <label>Record title <input name="title" maxlength="160" required></label>
+      <label>Record template <select name="kind" id="record-kind"></select></label>
+      <div class="workspace-review">
+        <button class="secondary" type="button" id="templates-open">Lab templates</button>
+        <button class="secondary" type="button" id="restore-draft" hidden>Restore draft</button>
+        <button class="plain" type="button" id="discard-draft" hidden>Discard saved draft</button>
+        <span id="draft-status" class="hint" role="status"></span>
+      </div>
+      <details class="advanced" id="record-extra"><summary>Setup, equipment and linked records (optional)</summary><label><span id="context-label">Setup and conditions</span><textarea name="context" rows="3" maxlength="12000"></textarea></label>
+      <label>Equipment or specimen IDs (one per line)<textarea name="assets" rows="2" maxlength="12000"></textarea></label>
+      <label>Data limitations or quality findings<textarea name="quality" rows="2" maxlength="12000"></textarea></label>
+      <label>Input revisions (Ctrl or Cmd to select multiple)<select id="record-inputs" multiple size="4"></select></label>
+      </details>
+      <details class="advanced" id="math-editor">
+        <summary>LaTeX source and preview</summary>
+        <p class="hint" id="latex-help">Write prose with inline math in \( ... \) or display math in \[ ... \]. Insert a starter to see an example.</p>
+        <div class="workspace-review">
+          <label class="latex-import">Import .tex <input type="file" id="latex-import" accept=".tex,text/plain"></label>
+          <button type="button" class="secondary" id="latex-starter">Insert starter</button>
+          <label>Insert LaTeX <select id="latex-snippet" aria-label="Insert LaTeX snippet"></select></label>
+          <p id="latex-import-status" class="hint" role="status"></p>
+        </div>
+        <div class="math-layout">
+          <label>LaTeX source <textarea name="latex" id="latex-source" maxlength="48000" rows="14" spellcheck="false" aria-describedby="latex-help"></textarea></label>
+          <section class="math-paper" aria-label="Equation preview"><div id="latex-preview"></div></section>
+        </div>
+        <p class="form-error" id="latex-error" role="status"></p>
+      </details>
+      <details id="math-metadata" class="advanced" open>
+      <summary>Summary, context and attachments</summary>
+      <label><span id="problem-label">Problem or question</span> <textarea placeholder="What were you trying to find out?" name="problem" maxlength="500" rows="2" required></textarea></label>
+      <label><span id="method-label">What you did</span><textarea placeholder="Describe the steps a teammate would need to repeat." name="method" maxlength="12000" rows="3" required></textarea></label>
+      <label><span id="results-label">Observed results</span><textarea placeholder="What did you observe? Include units where relevant." name="results" maxlength="12000" rows="3" required></textarea></label>
+      <fieldset class="upload-panel">
+        <legend>Photos and files</legend>
+        <label>Experiment photos <input name="photos" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple aria-describedby="upload-help"></label>
+        <label>Supporting files <input name="attachments" type="file" multiple aria-describedby="upload-help"></label>
+        <p class="hint" id="upload-help">JPEG, PNG or WebP for photos. Add up to 3 photos or files per save, 5 MiB each.</p>
+        <div id="file-list"></div>
+        <p class="form-error" id="file-error" role="status"></p>
+      </fieldset>
+      </details>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="secondary" type="button" data-close>Cancel</button>
+        <button class="primary" id="experiment-submit" aria-keyshortcuts="Control+Enter Meta+Enter" title="Save with Ctrl+Enter or Cmd+Enter">Save record</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="wide-dialog" id="detail-dialog" aria-labelledby="detail-title">
+    <div class="detail-header">
+      <div><p class="workspace-name" id="detail-project"></p><h2 id="detail-title"></h2><p class="hint" id="detail-meta"></p></div>
+      <button class="secondary" type="button" data-close>Close</button>
+    </div>
+    <div id="detail-body"></div>
+    <section class="detail-section">
+      <h3>Discussion</h3>
+      <div id="comments"></div>
+      <form id="comment-form">
+        <label>Comment <textarea name="body" maxlength="4000" rows="3" required></textarea></label>
+        <p class="form-error" role="alert"></p>
+        <button class="primary">Post comment</button>
+      </form>
+    </section>
+  </dialog>
+  <dialog id="research-library" class="wide-dialog" aria-labelledby="library-title">
+    <div class="detail-header"><h2 id="library-title">Research library</h2><button class="secondary" id="library-close">Close</button></div>
+    <div id="library-content"></div>
+  </dialog>
+<dialog id="guide" aria-labelledby="guide-title"><h2 id="guide-title">Your first team handoff</h2>
+<ol class="steps"><li><strong>Open a workspace.</strong> Create one for your lab or join with a teammate’s invite code.</li><li><strong>Record the work.</strong> Choose New record, enter the question, method and result, then attach your data.</li><li><strong>Pass it on.</strong> Open Research library, choose Team handoffs, select a teammate and ask a question.</li><li><strong>Find it later.</strong> Use the notebook’s dates and search, or trace linked records in the library.</li></ol>
+<button class="primary" type="button" data-close>Got it</button></dialog>
+<dialog id="display" aria-labelledby="display-title"><h2 id="display-title">Display settings</h2>
+<label class="check"><input type="checkbox" id="large-text"> Larger text</label><label class="check"><input type="checkbox" id="strong-contrast"> Stronger contrast</label><label class="check"><input type="checkbox" id="spacious"> Extra reading space</label>
+<button class="primary" type="button" data-close>Done</button></dialog>
+<dialog id="review-dialog" class="wide-dialog" aria-labelledby="review-title">
+  <div class="detail-header"><h2 id="review-title"></h2><button class="secondary" data-close>Close</button></div>
+  <div id="review-content"></div>
+</dialog>
+</body>
+</html>
