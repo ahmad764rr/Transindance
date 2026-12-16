@@ -47,6 +47,24 @@ class OAuthAccount(db.Model):
     user_id = link("users.id", nullable=False)
 
 
+class TwoFactor(db.Model):
+    """The authenticator-app secret of one user. A separate table, so older databases gain it on start."""
+    __tablename__ = "two_factor"
+    user_id = link("users.id", primary_key=True)
+    secret = db.Column(db.String(32), nullable=False)        # Base32, shared with the authenticator app
+    enabled = db.Column(db.Boolean, nullable=False, default=False)   # False until the first code is confirmed
+    last_step = db.Column(db.Integer, nullable=False, default=0)     # Stops the same code from working twice
+
+
+class RecoveryCode(db.Model):
+    """A one-time code for when the phone is lost. Only its SHA-256 hash is stored."""
+    __tablename__ = "recovery_codes"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = link("users.id", nullable=False, index=True)
+    code_hash = db.Column(db.String(64), nullable=False)
+    used = db.Column(db.Boolean, nullable=False, default=False)
+
+
 class Workspace(db.Model):
     __tablename__ = "workspaces"
     id = db.Column(db.Integer, primary_key=True)

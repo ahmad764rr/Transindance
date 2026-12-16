@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import accounts
+import twofactor
 from app import create_app
 from models import db
 
@@ -233,6 +235,55 @@ class LabTraceTest(unittest.TestCase):
         self.assertEqual([client.post("/api/login", json=wrong).status_code for _ in range(6)], [401] * 5 + [429])
         reply = client.post("/api/login", json=wrong, headers={"X-LabTrace-Page": "1"})
         self.assertEqual((reply.status_code, reply.json["status"]), (200, 429))
+
+    def test_totp_matches_rfc_6238(self):
+        # Test vector from RFC 6238 appendix B: secret "12345678901234567890", time 59 s
+        secret = base64.b32encode(b"12345678901234567890").decode()
+        self.assertEqual(twofactor.code_at(secret, 59 // 30), "287082")
+        self.assertEqual(twofactor.matching_step(secret, "287082", now=59 + 30), 1)     # One step late is fine
+        self.assertIsNone(twofactor.matching_step(secret, "287082", now=59 + 90))
+
+    def two_factor_on(self, client):
+        secret = client.post("/api/account/2fa/setup", json={"password": PASSWORD}).json["secret"]
+        self.assertEqual(client.post("/api/account/2fa/enable", json={"code": "000000"}).status_code, 400)
+        step = int(time.time() // 30)
+        codes = client.post("/api/account/2fa/enable", json={"code": twofactor.code_at(secret, step)}).json
+        return secret, step, codes["recovery_codes"]
+
+    def test_two_factor_sign_in(self):
+        self.assertEqual(self.owner.post("/api/account/2fa/setup", json={"password": "wrong pass"}).status_code, 401)
+        secret, step, recovery = self.two_factor_on(self.owner)
+        self.assertEqual(len(recovery), 8)
+        self.assertEqual(self.owner.get("/api/account/2fa").json, {"enabled": True, "recovery_left": 8, "needs_password": True})
+        browser = self.app.test_client()
+        login = {"email": "owner@x.test", "password": PASSWORD}
+        self.assertEqual(browser.post("/api/login", json=login).json, {"code_needed": True})
+        self.assertIsNone(browser.get("/api/session").json["user"])                  # The password alone is not enough
+        self.assertTrue(browser.get("/api/session").json["code_needed"])
+        self.assertEqual(browser.get("/api/workspaces").status_code, 401)
+        # The code used to turn 2FA on cannot be used again
+        self.assertEqual(browser.post("/api/login/code", json={"code": twofactor.code_at(secret, step)}).status_code, 401)
+        self.assertEqual(browser.post("/api/login/code", json={"code": recovery[0]}).status_code, 200)
+        self.assertEqual(browser.get("/api/session").json["user"]["email"], "owner@x.test")
+        # A recovery code works once
+        browser.post("/api/logout")
+        browser.post("/api/login", json=login)
+        self.assertEqual(browser.post("/api/login/code", json={"code": recovery[0]}).status_code, 401)
+        self.assertEqual(browser.post("/api/login/code", json={"code": recovery[1].upper()}).status_code, 200)
+        self.assertEqual(self.owner.get("/api/account/2fa").json["recovery_left"], 6)
+
+    def test_two_factor_limits_and_disable(self):
+        secret, step, recovery = self.two_factor_on(self.owner)
+        browser = self.app.test_client()
+        browser.post("/api/login", json={"email": "owner@x.test", "password": PASSWORD})
+        for _ in range(5):
+            self.assertEqual(browser.post("/api/login/code", json={"code": "123456"}).status_code, 401)
+        self.assertEqual(browser.post("/api/login/code", json={"code": recovery[0]}).status_code, 429)
+        self.assertFalse(browser.get("/api/session").json["code_needed"])                # Back to the password step
+        # Turning it off needs the password and a code
+        self.assertEqual(self.owner.post("/api/account/2fa/disable", json={"password": PASSWORD, "code": "1"}).status_code, 401)
+        self.assertEqual(self.owner.post("/api/account/2fa/disable", json={"password": PASSWORD, "code": recovery[2]}).status_code, 200)
+        self.assertEqual(browser.post("/api/login", json={"email": "owner@x.test", "password": PASSWORD}).json, {"ok": True})
 
     def test_admin_accounts(self):
         admin = self.app.test_client()

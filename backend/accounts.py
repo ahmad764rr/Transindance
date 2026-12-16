@@ -14,6 +14,7 @@ from sqlalchemy import select
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import live
+import twofactor
 from helpers import choice, current_user, fail, json_body, notify_members, text
 from models import Member, Notification, OAuthAccount, User, db
 
@@ -56,7 +57,9 @@ def create_user(data, role="member"):
 @routes.get("/api/session")
 def current_session():
     user = db.session.get(User, session.get("user_id", 0))
-    return {"user": user_json(user) if user and user.active else None, "github": github_ready()}
+    signed_in = user_json(user) if user and user.active else None
+    return {"user": signed_in, "github": github_ready(),
+            "code_needed": not signed_in and twofactor.pending_user() is not None}
 
 
 @routes.post("/api/signup")
@@ -80,6 +83,14 @@ def login():
         failed_logins[email] = recent + [time.time()]
         fail(401, "Email or password is incorrect.")
     failed_logins.pop(email, None)
+    return sign_in_or_ask_code(user)
+
+
+def sign_in_or_ask_code(user):
+    """With 2FA on, the password alone is not enough: the next step asks for the app code."""
+    if twofactor.is_enabled(user):
+        twofactor.ask_for_code(user)
+        return {"code_needed": True}
     sign_in(user)
     return {"ok": True}
 
@@ -155,6 +166,7 @@ def delete_user(user_id):
         workspace.invite_code = secrets.token_urlsafe(15)
     for account in db.session.scalars(select(OAuthAccount).where(OAuthAccount.user_id == user.id)):
         db.session.delete(account)
+    twofactor.remove_for(user.id)
     user.active, user.name, user.password_hash = False, "Former member", None
     user.email = f"{secrets.token_hex(16)}@deleted.invalid"
     changed = [workspace.id for workspace in workspaces]
@@ -228,5 +240,5 @@ def github_callback():
         db.session.flush()              # Gives the new user an id before it is committed
         db.session.add(OAuthAccount(provider="github", subject=subject, user_id=user.id))
         db.session.commit()
-    sign_in(user)
+    sign_in_or_ask_code(user)          # GitHub proves the password step; 2FA still asks for the code
     return redirect("/")
