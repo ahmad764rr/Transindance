@@ -3,4 +3,10 @@
 !.env.example
 __pycache__/
 *.pyc
-/data/
+.venv/
+.deps/
+node_modules/
+backend/static/
+*.db
+*.db-*
+*.sqlite3*

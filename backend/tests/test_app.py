@@ -1,0 +1,181 @@
+"""Run with: python -m unittest discover -s backend/tests"""
+import base64
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import accounts
+from app import create_app
+from models import db
+
+PASSWORD = "correct horse"
+
+
+class LabTraceTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        accounts.failed_logins.clear()
+        with patch.dict(os.environ, {"LABTRACE_ADMIN_EMAIL": "admin@x.test", "LABTRACE_ADMIN_PASSWORD": PASSWORD}):
+            self.app = create_app(Path(folder.name) / "test.db")
+        self.addCleanup(self.close)
+        self.owner, self.editor, self.viewer = (self.person(name) for name in ("owner", "editor", "viewer"))
+        self.workspace = self.owner.post("/api/workspaces", json={"name": "Lab"}).json["id"]
+        for role in ("editor", "viewer"):
+            self.owner.post(self.path("members"), json={"email": f"{role}@x.test", "role": role})
+
+    def close(self):
+        with self.app.app_context():
+            db.engine.dispose()
+
+    def person(self, name):
+        client = self.app.test_client()
+        client.post("/api/signup", json={"name": name, "email": f"{name}@x.test", "password": PASSWORD})
+        return client
+
+    def path(self, end):
+        return f"/api/workspaces/{self.workspace}/{end}"
+
+    def form(self, title="A", **changes):
+        return {"kind": "Experiment", "project": "P", "title": title, "performed_on": "2026-12-01",
+                "problem": "Why?", "method": "Measure", "results": "42", **changes}
+
+    def record(self, title="A", **changes):
+        reply = self.owner.post(self.path("records"), json=self.form(title, **changes))
+        self.assertEqual(reply.status_code, 201, reply.json)
+        return reply.json["id"]
+
+    def changes(self):
+        return [(item["record"], item["source"], item["via"])
+                for item in self.owner.get(self.path("catalog")).json["changes"] if not item["check"]]
+
+    def test_roles(self):
+        outsider = self.person("outsider")
+        self.assertEqual(outsider.get(self.path("records")).status_code, 404)
+        self.assertEqual(self.viewer.get(self.path("records")).status_code, 200)
+        self.assertEqual(self.viewer.post(self.path("records"), json=self.form()).status_code, 403)
+        self.assertEqual(self.editor.post(self.path("records"), json=self.form()).status_code, 201)
+        self.assertEqual(self.editor.put(f"/api/workspaces/{self.workspace}", json={"name": "X"}).status_code, 403)
+
+    def test_second_editor_cannot_overwrite(self):
+        record = self.record()
+        self.assertEqual(self.owner.put(f"/api/records/{record}", json=self.form("B", revision=1)).status_code, 200)
+        self.assertEqual(self.editor.put(f"/api/records/{record}", json=self.form("C", revision=1)).status_code, 409)
+        self.assertEqual(self.owner.get(f"/api/records/{record}").json["title"], "B")
+
+    def test_direct_and_indirect_dependencies(self):
+        lemma = self.record("Lemma")
+        proof = self.record("Proof", inputs=f"{lemma}@1")
+        paper = self.record("Paper", inputs=f"{proof}@1")
+        self.assertEqual(self.changes(), [])
+        self.owner.put(f"/api/records/{lemma}", json=self.form("Lemma", revision=1))
+        self.assertCountEqual(self.changes(), [(f"{proof}@1", f"{lemma}@1", []),
+                                               (f"{paper}@1", f"{lemma}@1", [f"{proof}@1"])])
+        check = {"record": f"{proof}@1", "source": f"{lemma}@1", "latest": f"{lemma}@2", "note": "Still holds"}
+        self.assertEqual(self.editor.post(self.path("dependency-checks"), json=check).status_code, 201)
+        self.assertEqual(len(self.changes()), 1)
+        # Another change reopens the check
+        self.owner.put(f"/api/records/{lemma}", json=self.form("Lemma", revision=2))
+        self.assertEqual(len(self.changes()), 2)
+
+    def test_delete_protects_cited_records(self):
+        source = self.record("Source")
+        user = self.record("User", inputs=f"{source}@1")
+        self.assertEqual(self.owner.delete(f"/api/records/{source}").status_code, 409)
+        self.assertEqual(self.editor.delete(f"/api/records/{user}").status_code, 403)
+        self.assertEqual(self.owner.delete(f"/api/records/{user}").status_code, 200)
+        self.assertEqual(self.owner.delete(f"/api/records/{source}").status_code, 200)
+
+    def test_delete_workspace_with_everything(self):
+        source = self.record("Source", attachments=[self.file("a.txt", b"hi")])
+        other = self.record("User", inputs=f"{source}@1")
+        self.owner.post(f"/api/records/{source}/comments", json={"body": "Hi"})
+        self.owner.post(self.path("comparisons"), json={"name": "C", "left": f"{source}@1", "right": f"{other}@1"})
+        address = f"/api/workspaces/{self.workspace}"
+        self.assertEqual(self.owner.delete(address, json={"confirm": "wrong"}).status_code, 400)
+        self.assertEqual(self.owner.delete(address, json={"confirm": "Lab"}).status_code, 200)
+        self.assertEqual(self.owner.get("/api/workspaces").json, [])
+
+    def file(self, name, content):
+        return {"name": name, "data": base64.b64encode(content).decode()}
+
+    def test_files(self):
+        for name, content in (("x.exe", b"MZ"), ("x.png", b"no"), ("x.csv", b"a,b\n1"), ("x.pdf", b"no")):
+            reply = self.owner.post(self.path("records"), json=self.form(attachments=[self.file(name, content)]))
+            self.assertEqual(reply.status_code, 400, name)
+        record = self.record(attachments=[self.file("data.csv", b"a,b\n1,2")])
+        file = self.owner.get(f"/api/records/{record}").json["attachments"][0]["id"]
+        self.assertEqual(self.viewer.get(f"/api/attachments/{file}").data, b"a,b\n1,2")
+        self.assertEqual(self.person("outsider").get(f"/api/attachments/{file}").status_code, 404)
+        self.owner.delete(f"/api/attachments/{file}", json={"revision": 1})
+        saved = self.owner.get(f"/api/records/{record}").json
+        self.assertEqual((saved["revision"], saved["attachments"][0]["removed_revision"]), (2, 2))
+
+    def test_notifications(self):
+        record = self.record("Lemma")
+        self.owner.put(f"/api/records/{record}", json=self.form("Lemma", revision=1))
+        self.owner.delete(f"/api/records/{record}")
+        mine = self.owner.get("/api/notifications").json
+        theirs = self.editor.get("/api/notifications").json
+        self.assertFalse(any("Record" in item["text"] for item in mine["items"]))     # Not for your own work
+        for number, action in enumerate(("deleted", "edited", "created")):
+            self.assertIn(f"Record {action}: Lemma", theirs["items"][number]["text"])
+        self.editor.post("/api/notifications/read")
+        self.assertEqual(self.editor.get("/api/notifications").json["unread"], 0)
+        viewer = {item["email"]: item["id"] for item in self.owner.get(f"/api/workspaces/{self.workspace}").json["members"]}
+        self.owner.delete(self.path(f"members/{viewer['viewer@x.test']}"))
+        self.assertIn("Member removed", self.viewer.get("/api/notifications").json["items"][0]["text"])
+        self.owner.delete(f"/api/workspaces/{self.workspace}", json={"confirm": "Lab"})
+        self.assertIn("Workspace deleted", self.editor.get("/api/notifications").json["items"][0]["text"])
+
+    def test_search(self):
+        for number in range(17):
+            self.record(f"Item {number}", kind="Dataset" if number % 2 else "Analysis")
+        page = self.owner.get(self.path("records?page=2&order=old")).json
+        self.assertEqual((page["total"], page["pages"], len(page["records"])), (17, 2, 2))
+        self.assertEqual(self.owner.get(self.path("records?kind=Dataset&q=item 1")).json["total"], 4)
+        self.assertEqual(self.owner.get(self.path("records?start=2026-12-02")).json["total"], 0)
+
+    def test_login_limit_and_page_errors(self):
+        client = self.app.test_client()
+        wrong = {"email": "owner@x.test", "password": "wrong"}
+        self.assertEqual([client.post("/api/login", json=wrong).status_code for _ in range(6)], [401] * 5 + [429])
+        reply = client.post("/api/login", json=wrong, headers={"X-LabTrace-Page": "1"})
+        self.assertEqual((reply.status_code, reply.json["status"]), (200, 429))
+
+    def test_admin_accounts(self):
+        admin = self.app.test_client()
+        admin.post("/api/login", json={"email": "admin@x.test", "password": PASSWORD})
+        self.assertEqual(self.owner.get("/api/admin/users").status_code, 403)
+        people = {item["email"]: item["id"] for item in admin.get("/api/admin/users").json}
+        address = f"/api/admin/users/{people['editor@x.test']}"
+        self.assertEqual(admin.put(address, json={"name": "New", "role": "member"}).status_code, 200)
+        self.assertEqual(admin.delete(address, json={"confirm": "editor@x.test"}).status_code, 200)
+        self.assertEqual(self.editor.get("/api/workspaces").status_code, 401)
+
+    def test_other_sites_cannot_send_changes(self):
+        reply = self.owner.post("/api/workspaces", json={"name": "X"}, headers={"Origin": "https://evil.test"})
+        self.assertEqual(reply.status_code, 403)
+
+    def test_github_sign_in(self):
+        replies = [{"access_token": "t"}, {"id": 7, "login": "maths"},
+                   [{"primary": True, "verified": True, "email": "maths@x.test"}]]
+        client = self.app.test_client()
+        with patch.dict(os.environ, {"LABTRACE_GITHUB_CLIENT_ID": "a", "LABTRACE_GITHUB_CLIENT_SECRET": "b"}):
+            client.get("/auth/github")
+            self.assertEqual(client.get("/auth/github/callback?code=c&state=wrong").status_code, 400)
+            state = parse_qs(urlsplit(client.get("/auth/github").location).query)["state"][0]
+            with patch("accounts.urlopen", side_effect=[io.BytesIO(json.dumps(item).encode()) for item in replies]):
+                self.assertEqual(client.get(f"/auth/github/callback?code=c&state={state}").status_code, 302)
+        self.assertEqual(client.get("/api/session").json["user"]["email"], "maths@x.test")
+
+
+if __name__ == "__main__":
+    unittest.main()
