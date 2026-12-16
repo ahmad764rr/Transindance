@@ -1,0 +1,117 @@
+// The custom module on screen: a map of who relies on whom, and a list of what to recheck.
+import { useState } from "react";
+import { Badge, Form } from "react-bootstrap";
+import { api } from "./api.js";
+import { Changes } from "./RecordPage.jsx";
+import { ActionForm, Empty, Field, Loading, Section, isCurrent, refOf, useLoad, useWorkspace } from "./ui.jsx";
+
+export default function Dependencies() {
+  const { id, canEdit } = useWorkspace();
+  const { data, error, reload } = useLoad(`/api/workspaces/${id}/catalog`);
+  const [view, setView] = useState("open");
+  if (!data) return <Loading error={error} />;
+  const byRef = Object.fromEntries(data.records.map((item) => [refOf(item), item]));
+  const shown = data.changes.filter((change) => view === "all" || Boolean(change.check) === (view === "checked"))
+    .sort((a, b) => a.via.length - b.via.length);      // Direct ones first
+  return (
+    <>
+      <p className="lead">Each arrow points from a source to the work that used it. When a source changes, everything after it needs another look.</p>
+      <Section title="Map"><DependencyMap records={data.records} changes={data.changes} workspaceId={id} /></Section>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 my-3">
+        <h2 className="h4 mb-0">What to recheck</h2>
+        <Form.Select className="w-auto" aria-label="Show" value={view} onChange={(event) => setView(event.target.value)}>
+          <option value="open">Needs a check</option><option value="checked">Already checked</option><option value="all">All</option>
+        </Form.Select>
+      </div>
+      {!shown.length && <Empty>{view === "open" ? "Everything uses up-to-date sources, or has been checked." : "Nothing here yet."}</Empty>}
+      {shown.map((change) => {
+        const [record, before, after] = [byRef[change.record], byRef[change.source], byRef[change.latest]];
+        return (
+          <Section key={`${change.record} ${change.source}`}>
+            <h3 className="h5"><a href={`#/${id}/notebook/${record.id}`}>{record.title}</a></h3>
+            <p>
+              <Badge bg={change.via.length ? "secondary" : "primary"}>{change.via.length ? "Indirect" : "Direct"}</Badge>{" "}
+              relies on <strong>{before.title}</strong>, revision {before.revision}. The newest is revision {after.revision}.
+              {change.via.length > 0 && <> Reached through {change.via.map((reference) => byRef[reference].title).join(" → ")}.</>}
+            </p>
+            <details className="mb-3"><summary>See what changed in the source</summary><Changes before={before} after={after} /></details>
+            {change.check ? <p className="prose mb-0"><strong>Checked by {change.check.reviewer}:</strong> {change.check.note}</p>
+              : canEdit && <ActionForm submit="Mark as checked" onSubmit={async (values) => {
+                await api(`/api/workspaces/${id}/dependency-checks`, "POST", { ...values, record: change.record, source: change.source, latest: change.latest });
+                reload();
+              }}>
+                <Field label="Does it still hold? Write what you checked." name="note" as="textarea" required maxLength={2000} />
+              </ActionForm>}
+          </Section>
+        );
+      })}
+    </>
+  );
+}
+
+const BOX = { width: 190, height: 54, across: 320, down: 78 };
+
+// Sources stand on the left. A record stands one column to the right of its furthest source.
+function findColumns(records, sourcesOf) {
+  const columns = {};
+  function column(id, path = []) {
+    if (path.includes(id)) return 0;             // Two records can cite older versions of each other
+    if (columns[id] === undefined) {
+      columns[id] = Math.max(0, ...sourcesOf(id).map((source) => column(source, [...path, id]) + 1));
+    }
+    return columns[id];
+  }
+  records.forEach((record) => column(record.id));
+  return columns;
+}
+
+function DependencyMap({ records, changes, workspaceId }) {
+  const current = Object.fromEntries(records.filter(isCurrent).map((item) => [item.id, item]));
+  const arrows = Object.values(current).flatMap((item) => item.inputs.split(" ").filter(Boolean).map((reference) => {
+    const [from, revision] = reference.split("@").map(Number);
+    return { from, to: item.id, revision, latest: current[from].revision };
+  }));
+  const linked = Object.values(current).filter((item) => arrows.some((arrow) => arrow.from === item.id || arrow.to === item.id)).sort((a, b) => a.id - b.id);
+  if (!linked.length) return <Empty>No links yet. Edit a record and choose its sources.</Empty>;
+
+  const columns = findColumns(linked, (id) => arrows.filter((arrow) => arrow.to === id).map((arrow) => arrow.from));
+  const used = {};                               // How many boxes each column already has
+  const place = Object.fromEntries(linked.map((item) => {
+    const column = columns[item.id];
+    used[column] = (used[column] || 0) + 1;
+    return [item.id, { x: 10 + column * BOX.across, y: 20 + (used[column] - 1) * BOX.down }];
+  }));
+  const width = 20 + Math.max(...Object.values(columns)) * BOX.across + BOX.width;
+  const height = 30 + Math.max(...Object.values(used)) * BOX.down;
+  const needsCheck = (item) => changes.some((change) => change.record === refOf(item) && !change.check);
+  const shorten = (title) => (title.length > 24 ? `${title.slice(0, 23)}…` : title);
+  return (
+    <div className="map">
+      <svg width={width} height={height} role="group" aria-label="Dependency map">
+        <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><polygon points="0,0 8,4 0,8" fill="#6f8f86" /></marker></defs>
+        {arrows.map(({ from, to, revision, latest }) => {
+          const [x1, y1] = [place[from].x + BOX.width, place[from].y + BOX.height / 2];
+          const [x2, y2] = [place[to].x, place[to].y + BOX.height / 2];
+          const middle = (x1 + x2) / 2;
+          const old = revision !== latest;
+          return (
+            <g key={`${from}-${to}-${revision}`}>
+              <path className={old ? "old" : ""} markerEnd="url(#arrow)" d={`M${x1},${y1} C${middle},${y1} ${middle},${y2} ${x2},${y2}`} />
+              {old && <text className="old-label" x={middle} y={(y1 + y2) / 2 - 7} textAnchor="middle">used r{revision}, now r{latest}</text>}
+            </g>
+          );
+        })}
+        {linked.map((item) => (
+          <a key={item.id} href={`#/${workspaceId}/notebook/${item.id}`} className={needsCheck(item) ? "warn" : ""}
+            aria-label={`${item.title}, revision ${item.revision}${needsCheck(item) ? ", needs a check" : ""}`}>
+            <title>{item.title}</title>
+            <rect x={place[item.id].x} y={place[item.id].y} width={BOX.width} height={BOX.height} rx="8" />
+            <text x={place[item.id].x + 10} y={place[item.id].y + 23}>{shorten(item.title)}</text>
+            <text className="small" x={place[item.id].x + 10} y={place[item.id].y + 42}>{item.kind} · r{item.revision}{needsCheck(item) && " · needs a check"}</text>
+          </a>
+        ))}
+      </svg>
+      <p className="small text-secondary mb-0">Orange boxes need a check. A dashed arrow means the source has a newer revision.</p>
+    </div>
+  );
+}
