@@ -1,7 +1,9 @@
 import { Container } from "react-bootstrap";
+import { useTranslation } from "react-i18next";
 
 export function LegalLinks() {
-  return <nav aria-label="Legal" className="small"><a href="/privacy" className="me-3">Privacy Policy</a><a href="/terms">Terms of Service</a></nav>;
+  const { t } = useTranslation();
+  return <nav aria-label={t("Legal")} className="small"><a href="/privacy" className="me-3">{t("Privacy Policy")}</a><a href="/terms">{t("Terms of Service")}</a></nav>;
 }
 
 function LegalPage({ title, sections }) {

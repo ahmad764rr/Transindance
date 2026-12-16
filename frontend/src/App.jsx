@@ -1,12 +1,14 @@
 // Decides which screen to show: sign-in, or one view of the open workspace.
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Container, Form, Nav, Navbar } from "react-bootstrap";
+import { useTranslation } from "react-i18next";
 import { api } from "./api.js";
 import Accounts from "./Accounts.jsx";
 import Compare from "./Compare.jsx";
 import Dashboard from "./Dashboard.jsx";
 import Dependencies from "./Dependencies.jsx";
 import Equipment from "./Equipment.jsx";
+import LanguageSwitcher from "./LanguageSwitcher.jsx";
 import { LegalLinks } from "./Legal.jsx";
 import Mathematics from "./Mathematics.jsx";
 import Notifications from "./Notifications.jsx";
@@ -51,6 +53,7 @@ export default function App() {
 }
 
 function Main({ user, onSessionChange }) {
+  const { t } = useTranslation();
   const [workspaceId, view = "notebook", recordId] = useAddress();
   const [workspaces, setWorkspaces] = useState(null);
   const [error, setError] = useState("");
@@ -83,30 +86,31 @@ function Main({ user, onSessionChange }) {
           </Navbar.Brand>
           <Navbar.Toggle aria-controls="menu" />
           <Navbar.Collapse id="menu" className="gap-2 justify-content-end">
-            {open && <Form.Select className="w-auto my-2 my-md-0" aria-label="Workspace" value={open.id}
+            {open && <Form.Select className="w-auto my-2 my-md-0" aria-label={t("Workspace")} value={open.id}
               onChange={(event) => { location.hash = `#/${event.target.value}/notebook`; }}>
               {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </Form.Select>}
-            <Nav.Link href="#/new" className="px-2 py-2">New or join</Nav.Link>
-            {user.role === "admin" && <Nav.Link href="#/accounts" className="px-2 py-2">Accounts</Nav.Link>}
+            <Nav.Link href="#/new" className="px-2 py-2">{t("New or join")}</Nav.Link>
+            {user.role === "admin" && <Nav.Link href="#/accounts" className="px-2 py-2">{t("Accounts")}</Nav.Link>}
+            <LanguageSwitcher />
             <Notifications changes={changes} />
             <span className="text-secondary px-2">{user.name}</span>
-            <Button size="sm" variant="outline-primary" onClick={signOut}>Sign out</Button>
+            <Button size="sm" variant="outline-primary" onClick={signOut}>{t("Sign out")}</Button>
           </Navbar.Collapse>
         </Container>
       </Navbar>
       <Container as="main" className="py-4">
-        {error && <Alert variant="danger">{error}</Alert>}
+        {error && <Alert variant="danger">{t(error)}</Alert>}
         {!workspaces ? <Loading /> : adminPage ? <Accounts user={user} />
           : !open || workspaceId === "new" ? <JoinOrCreate onDone={refresh} /> : (
             <WorkspaceContext.Provider value={{ ...open, canEdit, user, changes }}>
-              <Nav variant="underline" className="view-nav mb-4 no-print" activeKey={view} aria-label="Workspace views">
+              <Nav variant="underline" className="view-nav mb-4 no-print" activeKey={view} aria-label={t("Workspace views")}>
                 {Object.entries(VIEWS).map(([key, [label]]) => (key !== "settings" || open.role === "owner") && (
-                  <Nav.Item key={key}><Nav.Link eventKey={key} href={`#/${open.id}/${key}`}>{label}</Nav.Link></Nav.Item>
+                  <Nav.Item key={key}><Nav.Link eventKey={key} href={`#/${open.id}/${key}`}>{t(label)}</Nav.Link></Nav.Item>
                 ))}
               </Nav>
-              <p className="text-primary fw-semibold mb-1">{open.name}{!canEdit && " · read only"}</p>
-              <h1 className="mb-4">{title}</h1>
+              <p className="text-primary fw-semibold mb-1">{open.name}{!canEdit && ` · ${t("read only")}`}</p>
+              <h1 className="mb-4">{t(title)}</h1>
               <View key={open.id} recordId={Number(recordId) || null} onWorkspaceChange={refresh} />
             </WorkspaceContext.Provider>
           )}

@@ -4,17 +4,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "check:i18n": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
     "bootstrap": "^5.3.9",
     "chart.js": "^4.6.3",
+    "i18next": "^27.2.13",
     "katex": "^0.19.1",
     "papaparse": "^5.7.2",
     "react": "^19.3.1",
     "react-bootstrap": "^2.10.10",
     "react-chartjs-2": "^6.0.0",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",

@@ -1,7 +1,9 @@
 // Small building blocks shared by every screen.
 import { createContext, useContext, useEffect, useReducer, useState } from "react";
 import { Alert, Button, Card, Form, Spinner } from "react-bootstrap";
+import { useTranslation } from "react-i18next";
 import { api } from "./api.js";
+import { dateLocale } from "./i18n.js";
 
 // The open workspace: { id, name, role, canEdit, user, changes }. "changes" goes up after each live update.
 export const WorkspaceContext = createContext({ changes: 0 });
@@ -25,11 +27,13 @@ export function useLoad(path) {
 }
 
 export function Loading({ error }) {
-  return error ? <Alert variant="danger">{error}</Alert> : <Spinner role="status" aria-label="Loading" />;
+  const { t } = useTranslation();
+  return error ? <Alert variant="danger">{t(error)}</Alert> : <Spinner role="status" aria-label={t("Loading")} />;
 }
 
 // A form that sends its values, blocks double clicks and shows errors from the backend.
 export function ActionForm({ onSubmit, submit, variant = "primary", reset = false, children, ...rest }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function send(event) {
@@ -48,8 +52,8 @@ export function ActionForm({ onSubmit, submit, variant = "primary", reset = fals
   return (
     <Form onSubmit={send} {...rest}>
       {children}
-      {error && <Alert variant="danger" className="py-2">{error}</Alert>}
-      <Button type="submit" variant={variant} disabled={busy}>{busy ? "Saving…" : submit}</Button>
+      {error && <Alert variant="danger" className="py-2">{t(error)}</Alert>}
+      <Button type="submit" variant={variant} disabled={busy}>{busy ? t("Saving…") : submit}</Button>
     </Form>
   );
 }
@@ -89,15 +93,16 @@ export function Section({ title, children, className = "" }) {
 
 // One titled paragraph. Shows nothing when the text is empty.
 export function Detail({ title, text }) {
-  return text ? <div className="mb-3"><h3 className="h6 mb-1">{title}</h3><p className="prose mb-0">{text}</p></div> : null;
+  const { t } = useTranslation();
+  return text ? <div className="mb-3"><h3 className="h6 mb-1">{t(title)}</h3><p className="prose mb-0">{text}</p></div> : null;
 }
 
 export const Empty = ({ children }) => <p className="text-secondary mb-0">{children}</p>;
 export const refOf = (record) => `${record.id}@${record.revision}`;
 export const labelOf = (record) => `${record.title} · r${record.revision}`;
 export const isCurrent = (record) => record.revision === record.current;
-export const showDate = (value) => new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { dateStyle: "medium" });
-export const showTime = (value) => new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export const showDate = (value) => new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString(dateLocale(), { dateStyle: "medium" });
+export const showTime = (value) => new Date(value).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" });
 export function today() {
   const now = new Date();
   return new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);

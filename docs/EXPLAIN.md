@@ -81,6 +81,14 @@ If you can explain these six steps, you can explain most of the project.
 **Show:** `notify_members` in `helpers.py`. Then create, edit and delete a record in one browser and watch the other.
 **They may ask:** *Why store finished text?* After a deletion there is nothing left to look up, but the message must still make sense.
 
+### Three languages (1)
+**Say:** "Every text goes through `t()`. The English text is the key, and `ar.json` and `fr.json` hold the translations."
+**Show:** `i18n.js`, then change the language in the top bar. Run `npm run check:i18n` in `frontend`: it fails if a text has no translation.
+**They may ask:**
+- *Where is the choice saved?* In the browser's `localStorage`. The first visit uses the browser's language.
+- *Are records translated?* No. Those are the users' own words.
+- *How do you add a language?* Add one JSON file and one line in `LANGUAGES`.
+
 ### GitHub sign-in (1)
 **Say:** "We send the user to GitHub. GitHub returns a code, and our server exchanges it for the user's verified email. We never see the GitHub password."
 **They may ask:** *What is `state`?* A random value that must come back unchanged. It proves that the answer belongs to our request.
