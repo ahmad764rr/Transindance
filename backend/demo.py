@@ -13,7 +13,7 @@ from sqlalchemy import select
 from accounts import create_user
 from models import (Activity, Attachment, Comment, Comparison, EquipmentEvent, Handoff, MathResponse, MathReview,
                     Member, PhotoNote, User, Workspace, db)
-from records import add_revision, claim_next_revision, save_new_record
+from records import add_revision, claim_next_revision, read_form, save_new_record
 
 ROOT = Path(__file__).resolve().parent
 OWNER, TEAMMATE = "demo@labtrace.test", "omar@labtrace.test"
@@ -269,8 +269,9 @@ def seed_mathematics(maya, omar):
     add_record(workspace, maya, 2, [proof, induction], kind="Math paper", latex=PAPER, **shared,
                title="Finite arithmetic progressions")
     number = claim_next_revision(lemma, 1)
-    add_revision(lemma, number, maya, {**lemma_data, "latex": STRONGER_LEMMA,
-                                       "context": "The terms lie in a commutative additive group, and the sum is finite."})
+    add_revision(lemma, number, maya, read_form(lemma, {
+        **lemma_data, "latex": STRONGER_LEMMA,
+        "context": "The terms lie in a commutative additive group, and the sum is finite."}))
     log(workspace, maya, "Record edited", 1)
     review = MathReview(workspace_id=workspace, author_id=omar.id, assignee_id=maya.id, record_id=induction.id,
                         revision=1, note="Is the induction step complete?")

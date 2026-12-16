@@ -70,19 +70,37 @@ class LabTraceTest(unittest.TestCase):
         self.assertEqual(self.editor.put(f"/api/records/{record}", json=self.form("C", revision=1)).status_code, 409)
         self.assertEqual(self.owner.get(f"/api/records/{record}").json["title"], "B")
 
+    def test_unchanged_save_keeps_revision(self):
+        source = self.record("Source")
+        record = self.record("A", inputs=f"{source}@1")
+        same = self.owner.put(f"/api/records/{record}", json=self.form(revision=1, inputs=f"{source}@1"))
+        self.assertEqual(same.json, {"id": record, "revision": 1, "unchanged": True})
+        self.assertEqual(len(self.owner.get(f"/api/records/{record}").json["revisions"]), 1)
+        self.assertFalse(self.editor.get("/api/notifications").json["items"][0]["text"].count("edited"))
+        # Surrounding spaces are not a change, but a different source, field or new file is
+        spaced = self.form(revision=1, inputs=f"{source}@1", title="  A  ")
+        self.assertTrue(self.owner.put(f"/api/records/{record}", json=spaced).json["unchanged"])
+        for change in ({"inputs": ""}, {"results": "43"}, {"attachments": [self.file("a.txt", b"hi")]}):
+            reply = self.owner.put(f"/api/records/{record}", json=self.form(**{"inputs": f"{source}@1", **change},
+                                   revision=self.owner.get(f"/api/records/{record}").json["revision"]))
+            self.assertNotIn("unchanged", reply.json, change)
+        self.assertEqual(self.owner.get(f"/api/records/{record}").json["revision"], 4)
+        # A stale revision is still refused before anything is compared
+        self.assertEqual(self.owner.put(f"/api/records/{record}", json=self.form(revision=1)).status_code, 409)
+
     def test_direct_and_indirect_dependencies(self):
         lemma = self.record("Lemma")
         proof = self.record("Proof", inputs=f"{lemma}@1")
         paper = self.record("Paper", inputs=f"{proof}@1")
         self.assertEqual(self.changes(), [])
-        self.owner.put(f"/api/records/{lemma}", json=self.form("Lemma", revision=1))
+        self.owner.put(f"/api/records/{lemma}", json=self.form("Lemma", revision=1, results="43"))
         self.assertCountEqual(self.changes(), [(f"{proof}@1", f"{lemma}@1", []),
                                                (f"{paper}@1", f"{lemma}@1", [f"{proof}@1"])])
         check = {"record": f"{proof}@1", "source": f"{lemma}@1", "latest": f"{lemma}@2", "note": "Still holds"}
         self.assertEqual(self.editor.post(self.path("dependency-checks"), json=check).status_code, 201)
         self.assertEqual(len(self.changes()), 1)
         # Another change reopens the check
-        self.owner.put(f"/api/records/{lemma}", json=self.form("Lemma", revision=2))
+        self.owner.put(f"/api/records/{lemma}", json=self.form("Lemma", revision=2, results="44"))
         self.assertEqual(len(self.changes()), 2)
 
     def test_delete_protects_cited_records(self):
@@ -120,7 +138,7 @@ class LabTraceTest(unittest.TestCase):
 
     def test_notifications(self):
         record = self.record("Lemma")
-        self.owner.put(f"/api/records/{record}", json=self.form("Lemma", revision=1))
+        self.owner.put(f"/api/records/{record}", json=self.form("Lemma", revision=1, results="43"))
         self.owner.delete(f"/api/records/{record}")
         mine = self.owner.get("/api/notifications").json
         theirs = self.editor.get("/api/notifications").json

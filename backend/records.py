@@ -104,7 +104,7 @@ def save_new_record(workspace_id, user, data):
     record = Record(workspace_id=workspace_id, author_id=user.id)
     db.session.add(record)
     db.session.flush()                  # Gives the record its id
-    add_revision(record, 1, user, data)
+    add_revision(record, 1, user, read_form(record, data))
     return record
 
 
@@ -112,10 +112,27 @@ def save_new_record(workspace_id, user, data):
 def edit_record(record_id):
     record = find_record(record_id, "editor")
     data = json_body()
-    number = claim_next_revision(record, data.get("revision"))
-    add_revision(record, number, current_user(), data)
-    save(record.workspace_id, "Record edited", data["title"], f"notebook/{record.id}")
-    return {"id": record.id}
+    expected = data.get("revision")
+    if not isinstance(expected, int):
+        fail(400, "Send the revision you are editing.")
+    if expected != record.current_revision:
+        fail(409, "A teammate saved a newer revision. Copy your changes and reopen the record.")
+    form = read_form(record, data)
+    if same_as_latest(record, form):
+        # Nothing changed, so keep the history clean instead of adding an identical revision.
+        return {"id": record.id, "revision": record.current_revision, "unchanged": True}
+    number = claim_next_revision(record, expected)
+    add_revision(record, number, current_user(), form)
+    save(record.workspace_id, "Record edited", form["fields"]["title"], f"notebook/{record.id}")
+    return {"id": record.id, "revision": number}
+
+
+def same_as_latest(record, form):
+    """True when the form has no new files and every field and source equals the current revision."""
+    latest = record.latest
+    return (not form["uploads"]
+            and form["fields"] == {key: getattr(latest, key) for key in CONTENT}
+            and form["sources"] == {(item.source_id, item.source_revision) for item in latest.citations})
 
 
 def claim_next_revision(record, expected):
@@ -130,28 +147,37 @@ def claim_next_revision(record, expected):
     return expected + 1
 
 
-def add_revision(record, number, user, data):
-    """Check the form, then store it as a new revision with its citations and files."""
+def read_form(record, data):
+    """Check the form and return its fields, the source revisions it cites and its new files."""
     kind = choice(data, "kind", KINDS)
     latex = text(data, "latex", 48000, required=False)
     needs_summary = not (kind in MATH_KINDS and latex)      # LaTeX can replace the summary fields
-    db.session.add(Revision(
-        record_id=record.id, number=number, editor_id=user.id, kind=kind, latex=latex,
-        project=text(data, "project", 100), title=text(data, "title", 160),
-        performed_on=iso_date(text(data, "performed_on", 10)),
-        problem=text(data, "problem", 500, needs_summary),
-        method=text(data, "method", 12000, needs_summary),
-        results=text(data, "results", 12000, needs_summary),
-        context=text(data, "context", 12000, False), assets=text(data, "assets", 12000, False),
-        quality=text(data, "quality", 12000, False)))
-    db.session.flush()
+    fields = {
+        "kind": kind, "latex": latex,
+        "project": text(data, "project", 100), "title": text(data, "title", 160),
+        "performed_on": iso_date(text(data, "performed_on", 10)),
+        "problem": text(data, "problem", 500, needs_summary),
+        "method": text(data, "method", 12000, needs_summary),
+        "results": text(data, "results", 12000, needs_summary),
+        "context": text(data, "context", 12000, False), "assets": text(data, "assets", 12000, False),
+        "quality": text(data, "quality", 12000, False)}
+    sources = set()
     for reference in set(text(data, "inputs", 4000, False).split()):
         source = find_revision(record.workspace_id, reference)
         if source.record_id == record.id:
             fail(400, "A record cannot cite itself.")
+        sources.add((source.record_id, source.number))
+    return {"fields": fields, "sources": sources, "uploads": read_uploads(data.get("attachments", []))}
+
+
+def add_revision(record, number, user, form):
+    """Store a checked form (see read_form) as a new revision with its citations and files."""
+    db.session.add(Revision(record_id=record.id, number=number, editor_id=user.id, **form["fields"]))
+    db.session.flush()
+    for source_id, source_revision in form["sources"]:
         db.session.add(Citation(record_id=record.id, revision=number,
-                                source_id=source.record_id, source_revision=source.number))
-    for upload in read_uploads(data.get("attachments", [])):
+                                source_id=source_id, source_revision=source_revision))
+    for upload in form["uploads"]:
         db.session.add(Attachment(record_id=record.id, added_revision=number, **upload))
 
 
