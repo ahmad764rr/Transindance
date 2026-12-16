@@ -1,0 +1,23 @@
+{
+  "name": "labtrace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "bootstrap": "^5.3.9",
+    "chart.js": "^4.6.3",
+    "katex": "^0.19.1",
+    "papaparse": "^5.7.2",
+    "react": "^19.3.1",
+    "react-bootstrap": "^2.10.10",
+    "react-chartjs-2": "^6.0.0",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4"
+  }
+}

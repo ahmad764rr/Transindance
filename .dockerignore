@@ -1,8 +1,11 @@
 .git
 .env
 .env.*
-**/.deps
-**/.venv
+labtrace
 **/__pycache__
+**/.venv
+**/.deps
+**/node_modules
+**/*.db*
 **/*.sqlite3*
-data
+backend/static
