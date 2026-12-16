@@ -153,6 +153,72 @@ class LabTraceTest(unittest.TestCase):
         self.owner.delete(f"/api/workspaces/{self.workspace}", json={"confirm": "Lab"})
         self.assertIn("Workspace deleted", self.editor.get("/api/notifications").json["items"][0]["text"])
 
+    def test_export_and_import_round_trip(self):
+        lemma = self.record("Lemma", attachments=[self.file("data.csv", b"a,b\n1,2")])
+        self.owner.put(f"/api/records/{lemma}", json=self.form("Lemma", revision=1, results="=SUM(A1)"))
+        self.record("Proof", inputs=f"{lemma}@1")
+        self.owner.post(f"/api/records/{lemma}/comments", json={"body": "Check the units"})
+        self.owner.post(self.path("equipment"), json={"asset": "ENC-1", "event": "Calibration",
+                                                      "date": "2026-12-01", "note": "Zeroed"})
+        exported = self.viewer.get(self.path("export.json"))
+        self.assertIn("attachment", exported.headers["Content-Disposition"])
+        data = json.loads(exported.data)
+        self.assertEqual([len(item["revisions"]) for item in data["records"]], [2, 1])
+        # CSV: one row per record, formulas made harmless
+        rows = exported_csv = self.viewer.get(self.path("export.csv")).data.decode("utf-8-sig").splitlines()
+        self.assertEqual(len(rows), 3)
+        self.assertIn("'=SUM(A1)", exported_csv[1])
+        # Import into a new, empty workspace: the preview saves nothing
+        other = self.owner.post("/api/workspaces", json={"name": "Copy"}).json["id"]
+        address = f"/api/workspaces/{other}/import"
+        preview = self.owner.post(address + "?preview=1", json=data).json
+        self.assertEqual({key: preview[key] for key in ("records", "revisions", "files", "comments", "equipment")},
+                         {"records": 2, "revisions": 3, "files": 1, "comments": 1, "equipment": 1})
+        self.assertEqual(self.owner.get(f"/api/workspaces/{other}/records").json["total"], 0)
+        self.assertEqual(self.owner.post(address, json=data).status_code, 201)
+        again = json.loads(self.owner.get(f"/api/workspaces/{other}/export.json").data)
+        strip = lambda records: [[{key: value for key, value in revision.items() if key not in ("created_at", "sources")}
+                                  for revision in item["revisions"]] for item in records]
+        self.assertEqual(strip(again["records"]), strip(data["records"]))
+        self.assertEqual(again["records"][0]["files"][0]["data"], data["records"][0]["files"][0]["data"])
+        new_lemma = again["records"][0]["key"]
+        self.assertEqual(again["records"][1]["revisions"][0]["sources"], [f"{new_lemma}@1"])
+        self.assertIn("Check the units", again["records"][0]["comments"][0]["body"])
+
+    def test_import_rejects_bad_files(self):
+        address = self.path("import")
+        good = {"format": "labtrace-workspace", "version": 1, "records": [
+            {"key": "a", "revisions": [self.form("A")]}, {"key": "b", "revisions": [self.form("B", sources=["a@1"])]}]}
+        self.assertEqual(self.viewer.post(address, json=good).status_code, 403)
+        broken = (
+            ({"format": "other"}, "not a LabTrace"),
+            ({**good, "records": [{"key": "a", "revisions": [self.form("A", performed_on="soon")]}]}, "Record 1, revision 1"),
+            ({**good, "records": [{"key": "a", "revisions": [self.form("A", sources=["b@1"])]}]}, "not a revision in this file"),
+            ({**good, "records": [{"key": "a", "revisions": [self.form("A")]}, {"key": "a", "revisions": [self.form("B")]}]}, "own short"),
+            ({**good, "records": [{"key": "a", "revisions": [self.form("A")], "files": [self.file("x.exe", b"MZ")]}]}, "file 1"),
+        )
+        for data, message in broken:
+            reply = self.owner.post(address, json=data).json
+            self.assertIn(message, reply["error"])
+        self.assertEqual(self.owner.get(self.path("records")).json["total"], 0)       # Nothing half-imported
+        self.assertEqual(self.owner.post(address, json=good).json["records"], 2)
+
+    def test_bulk_move_and_delete(self):
+        source = self.record("Source")
+        user = self.record("User", inputs=f"{source}@1")
+        other = self.record("Other")
+        bulk = self.path("records/bulk")
+        self.assertEqual(self.viewer.post(bulk, json={"action": "move", "ids": [source], "project": "Q"}).status_code, 403)
+        self.assertEqual(self.owner.post(bulk, json={"action": "move", "ids": [source, user, other], "project": "Q"}).json, {"moved": 3})
+        moved = self.owner.get(f"/api/records/{user}").json
+        self.assertEqual((moved["project"], moved["revision"], moved["inputs"]), ("Q", 2, f"{source}@1"))
+        self.assertEqual(self.owner.post(bulk, json={"action": "move", "ids": [other], "project": "Q"}).json, {"moved": 0})
+        # A cited record cannot go alone, but can go together with what cites it
+        self.assertEqual(self.owner.post(bulk, json={"action": "delete", "ids": [source]}).status_code, 409)
+        self.assertEqual(self.editor.post(bulk, json={"action": "delete", "ids": [other]}).status_code, 403)
+        self.assertEqual(self.owner.post(bulk, json={"action": "delete", "ids": [source, user]}).json, {"deleted": 2})
+        self.assertEqual(self.owner.get(self.path("records")).json["total"], 1)
+
     def test_search(self):
         for number in range(17):
             self.record(f"Item {number}", kind="Dataset" if number % 2 else "Analysis")

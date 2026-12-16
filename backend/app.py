@@ -19,6 +19,7 @@ import live
 import notifications
 import records
 import reviews
+import transfer
 import workspaces
 from helpers import ApiError, fail
 from models import User, db
@@ -37,7 +38,7 @@ def create_app(database, public_url="http://localhost:8000"):
         SESSION_COOKIE_SECURE=secure, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=7 * 24 * 3600)
     db.init_app(app)
-    for module in (accounts, workspaces, records, dependencies, reviews, dashboard, notifications, live):
+    for module in (accounts, workspaces, records, dependencies, reviews, dashboard, notifications, transfer, live):
         app.register_blueprint(module.routes)
 
     with app.app_context():
