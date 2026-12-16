@@ -29,7 +29,8 @@ export function Loading({ error }) {
 }
 
 // A form that sends its values, blocks double clicks and shows errors from the backend.
-export function ActionForm({ onSubmit, submit, variant = "primary", reset = false, children, ...rest }) {
+// "ready" = false keeps the button disabled, with "waiting" explaining why.
+export function ActionForm({ onSubmit, submit, variant = "primary", reset = false, ready = true, waiting = "", children, ...rest }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function send(event) {
@@ -49,7 +50,10 @@ export function ActionForm({ onSubmit, submit, variant = "primary", reset = fals
     <Form onSubmit={send} {...rest}>
       {children}
       {error && <Alert variant="danger" className="py-2">{error}</Alert>}
-      <Button type="submit" variant={variant} disabled={busy}>{busy ? "Saving…" : submit}</Button>
+      <div className="d-flex flex-wrap align-items-center gap-2">
+        <Button type="submit" variant={variant} disabled={busy || !ready}>{busy ? "Saving…" : submit}</Button>
+        {!ready && waiting && <Form.Text className="m-0">{waiting}</Form.Text>}
+      </div>
     </Form>
   );
 }

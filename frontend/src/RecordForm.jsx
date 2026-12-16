@@ -16,6 +16,9 @@ export default function RecordForm({ record: opened, kind: firstKind = "Experime
   const [inputs, setInputs] = useState(record?.inputs.split(" ").filter(Boolean) || []);
   const [files, setFiles] = useState([]);
   const [progress, setProgress] = useState(null);
+  // A new revision only makes sense once something changed. The backend checks again on save.
+  const [edited, setEdited] = useState(!record);
+  const change = (setter) => (value) => { setter(value); setEdited(true); };
   const summaryNeeded = !(MATH_KINDS.includes(kind) && latex.trim());
 
   async function send({ files: _, ...values }) {
@@ -28,7 +31,7 @@ export default function RecordForm({ record: opened, kind: firstKind = "Experime
         ? await upload(`/api/records/${record.id}`, "PUT", body, setProgress)
         : await upload(`/api/workspaces/${id}/records`, "POST", body, setProgress);
       onClose();
-      location.hash = `#/${id}/notebook/${saved.id}`;
+      if (!saved.unchanged) location.hash = `#/${id}/notebook/${saved.id}`;
     } finally {
       setProgress(null);
     }
@@ -37,26 +40,27 @@ export default function RecordForm({ record: opened, kind: firstKind = "Experime
     <Modal show onHide={onClose} size="xl" backdrop="static" aria-labelledby="record-form-title">
       <Modal.Header closeButton><Modal.Title id="record-form-title">{record ? "Edit record" : "New record"}</Modal.Title></Modal.Header>
       <Modal.Body>
-        <ActionForm submit={record ? `Save as revision ${record.revision + 1}` : "Save record"} onSubmit={send}>
+        <ActionForm submit={record ? `Save as revision ${record.revision + 1}` : "Save record"} onSubmit={send}
+          ready={edited} waiting="Change something to save a new revision." onInput={() => setEdited(true)}>
           <Row>
             <Col md={8}><Field label="Title" name="title" defaultValue={record?.title} required maxLength={160} /></Col>
-            <Col md={4}><Choice label="Type" name="kind" value={kind} onChange={(event) => setKind(event.target.value)}
+            <Col md={4}><Choice label="Type" name="kind" value={kind} onChange={(event) => change(setKind)(event.target.value)}
               options={KINDS.map((name) => [name, name])} /></Col>
             <Col md={8}><Field label="Project" name="project" defaultValue={record?.project} required maxLength={100} /></Col>
             <Col md={4}><Field label="Date of the work" name="performed_on" type="date" defaultValue={record?.performed_on || today()} required /></Col>
           </Row>
-          <LatexEditor value={latex} onChange={setLatex} open={MATH_KINDS.includes(kind) || Boolean(latex)} />
+          <LatexEditor value={latex} onChange={change(setLatex)} open={MATH_KINDS.includes(kind) || Boolean(latex)} />
           <Field label="Question" name="problem" as="textarea" rows={2} defaultValue={record?.problem} required={summaryNeeded} maxLength={500} />
           <Field label="Method" name="method" as="textarea" rows={3} defaultValue={record?.method} required={summaryNeeded} maxLength={12000} />
           <Field label="Results" name="results" as="textarea" rows={3} defaultValue={record?.results} required={summaryNeeded} maxLength={12000} />
-          <SourcePicker recordId={record?.id} chosen={inputs} onChange={setInputs} />
+          <SourcePicker recordId={record?.id} chosen={inputs} onChange={change(setInputs)} />
           <details className="mb-3">
             <summary className="mb-2">More details (optional)</summary>
             <Field label="Setup and assumptions" name="context" as="textarea" defaultValue={record?.context} maxLength={12000} />
             <Field label="Equipment, one per line" name="assets" as="textarea" defaultValue={record?.assets} maxLength={12000} />
             <Field label="Limitations" name="quality" as="textarea" defaultValue={record?.quality} maxLength={12000} />
           </details>
-          <Field label="Files" name="files" type="file" multiple onChange={(event) => setFiles([...event.target.files])}
+          <Field label="Files" name="files" type="file" multiple onChange={(event) => change(setFiles)([...event.target.files])}
             hint="Up to 3 files of 5 MiB each: photos, CSV, PDF, Office documents, text or code." />
           {files.map((file, index) => file.type.startsWith("image/") && (
             <Field key={file.name} label={`Caption for ${file.name}`} name={`caption-${index}`} maxLength={300} />
