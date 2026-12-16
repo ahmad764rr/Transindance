@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Container, Form, Nav, Navbar } from "react-bootstrap";
 import { api } from "./api.js";
+import Account from "./Account.jsx";
 import Accounts from "./Accounts.jsx";
 import Compare from "./Compare.jsx";
 import Dashboard from "./Dashboard.jsx";
@@ -46,7 +47,7 @@ export default function App() {
   const load = useCallback(() => api("/api/session").then(setSession, (failure) => setError(failure.message)), []);
   useEffect(() => { load(); }, [load]);
   if (!session) return <Container className="py-5"><Loading error={error} /></Container>;
-  if (!session.user) return <SignIn github={session.github} onDone={load} />;
+  if (!session.user) return <SignIn github={session.github} codeNeeded={session.code_needed} onDone={load} />;
   return <Main user={session.user} onSessionChange={load} />;
 }
 
@@ -72,6 +73,7 @@ function Main({ user, onSessionChange }) {
   }
 
   const adminPage = workspaceId === "accounts" && user.role === "admin";
+  const accountPage = workspaceId === "account";
   const [title, View] = VIEWS[view] || VIEWS.notebook;
   const canEdit = open?.role !== "viewer";
   return (
@@ -90,14 +92,14 @@ function Main({ user, onSessionChange }) {
             <Nav.Link href="#/new" className="px-2 py-2">New or join</Nav.Link>
             {user.role === "admin" && <Nav.Link href="#/accounts" className="px-2 py-2">Accounts</Nav.Link>}
             <Notifications changes={changes} />
-            <span className="text-secondary px-2">{user.name}</span>
+            <Nav.Link href="#/account" className="px-2 py-2" title="Your account and two-factor sign-in">{user.name}</Nav.Link>
             <Button size="sm" variant="outline-primary" onClick={signOut}>Sign out</Button>
           </Navbar.Collapse>
         </Container>
       </Navbar>
       <Container as="main" className="py-4">
         {error && <Alert variant="danger">{error}</Alert>}
-        {!workspaces ? <Loading /> : adminPage ? <Accounts user={user} />
+        {!workspaces ? <Loading /> : accountPage ? <Account user={user} /> : adminPage ? <Accounts user={user} />
           : !open || workspaceId === "new" ? <JoinOrCreate onDone={refresh} /> : (
             <WorkspaceContext.Provider value={{ ...open, canEdit, user, changes }}>
               <Nav variant="underline" className="view-nav mb-4 no-print" activeKey={view} aria-label="Workspace views">
