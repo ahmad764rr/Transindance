@@ -61,3 +61,6 @@ body { background: #f5f7f6; }
 }
 
 .notifications { width: min(24rem, 92vw); max-height: 24rem; overflow: auto; }
+
+/* The tick box sits above the card's stretched link, so ticking does not open the record */
+.choose-record { position: relative; z-index: 2; }

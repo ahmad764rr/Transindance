@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Badge, Button, Card, Col, Form, Pagination, Row } from "react-bootstrap";
 import RecordForm from "./RecordForm.jsx";
 import RecordPage from "./RecordPage.jsx";
+import { BulkBar, ExportImport } from "./Transfer.jsx";
 import { Empty, KINDS, Loading, showDate, useLoad, useWorkspace } from "./ui.jsx";
 
 const START = { q: "", project: "", kind: "", start: "", end: "", show: "all", order: "new", page: 1 };
@@ -19,10 +20,11 @@ function RecordList() {
   const { id, user, canEdit } = useWorkspace();
   const [filters, setFilters] = useState(START);
   const [writing, setWriting] = useState(false);
+  const [chosen, setChosen] = useState([]);       // Record ids ticked for a bulk action
   const { show, ...search } = filters;
   if (show === "mine") search.author = user.id;
   if (show === "bookmarks") search.bookmarks = readBookmarks(user.id).join(",") || "0";
-  const { data, error } = useLoad(`/api/workspaces/${id}/records?${new URLSearchParams(search)}`);
+  const { data, error, reload } = useLoad(`/api/workspaces/${id}/records?${new URLSearchParams(search)}`);
 
   // Every filter goes back to page 1
   const control = (name) => ({
@@ -45,12 +47,17 @@ function RecordList() {
       </Card>
       <div className="d-flex justify-content-between align-items-center mb-3">
         <span role="status">{data ? `${data.total} ${data.total === 1 ? "record" : "records"}` : ""}</span>
-        <div className="d-flex gap-2">
+        <div className="d-flex flex-wrap justify-content-end gap-2">
+          <ExportImport />
           <Button variant="outline-primary" onClick={() => setFilters(START)}>Clear filters</Button>
           {canEdit && <Button onClick={() => setWriting(true)}>New record</Button>}
         </div>
       </div>
-      {!data ? <Loading error={error} /> : data.records.map((record) => <RecordCard key={record.id} record={record} workspaceId={id} />)}
+      {chosen.length > 0 && <BulkBar chosen={chosen} projects={data?.projects || []} onDone={() => { setChosen([]); reload(); }} />}
+      {!data ? <Loading error={error} /> : data.records.map((record) => (
+        <RecordCard key={record.id} record={record} workspaceId={id} selectable={canEdit} chosen={chosen.includes(record.id)}
+          onChoose={(on) => setChosen(on ? [...chosen, record.id] : chosen.filter((item) => item !== record.id))} />
+      ))}
       {data && !data.total && <Empty>No records match. Clear the filters or add a record.</Empty>}
       {data?.pages > 1 && (
         <Pagination className="justify-content-center">
@@ -73,10 +80,12 @@ function Filter({ label, options, ...select }) {
   );
 }
 
-function RecordCard({ record, workspaceId }) {
+function RecordCard({ record, workspaceId, selectable, chosen, onChoose }) {
   return (
-    <Card className="mb-2 position-relative">
+    <Card className={`mb-2 position-relative ${chosen ? "border-primary" : ""}`}>
       <Card.Body>
+        {selectable && <Form.Check inline id={`choose-${record.id}`} className="choose-record me-2" checked={chosen}
+          onChange={(event) => onChoose(event.target.checked)} aria-label={`Choose ${record.title}`} />}
         <Badge bg="primary" className="me-2">{record.kind}</Badge>
         <span className="text-secondary small">{record.project} · {showDate(record.performed_on)}</span>
         <h2 className="h5 mt-2 mb-1">
