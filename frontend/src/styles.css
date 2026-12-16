@@ -27,14 +27,16 @@ body { background: #f5f7f6; }
 
 .hero { background: #183c35; }
 .view-nav { overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; }
-.prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }   /* Each paragraph follows its own language */
 .chart { position: relative; height: 18rem; }
 .source-picker { max-height: 12rem; overflow: auto; }
 
 /* Rendered mathematics */
 .paper { font-family: Georgia, "Times New Roman", serif; overflow-x: auto; }
-.paper .statement { border-left: 3px solid var(--bs-border-color); padding-left: 1rem; margin-block: 1rem; }
+.paper .statement { border-inline-start: 3px solid var(--bs-border-color); padding-inline-start: 1rem; margin-block: 1rem; }
 .paper .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+.katex, code, pre, .font-monospace { direction: ltr; unicode-bidi: isolate; }   /* Formulas and code never mirror */
 
 /* Numbered pins on a photo */
 .photo { position: relative; display: inline-block; cursor: crosshair; }

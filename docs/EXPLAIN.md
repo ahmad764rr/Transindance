@@ -89,6 +89,13 @@ If you can explain these six steps, you can explain most of the project.
 - *Are records translated?* No. Those are the users' own words.
 - *How do you add a language?* Add one JSON file and one line in `LANGUAGES`.
 
+### Right-to-left layout (1)
+**Say:** "For Arabic we set `dir="rtl"` on the page and load Bootstrap's mirrored stylesheet. The browser then lays everything out from right to left."
+**Show:** Open Dependencies in Arabic: the map starts on the right and its arrows point left. Switch back to English and nothing stays mirrored.
+**They may ask:**
+- *What needed extra work?* The map and the charts are drawings, so CSS cannot mirror them. `Dependencies.jsx` moves each box to the opposite side, and `Charts.jsx` reverses the axis and the legend.
+- *What must not mirror?* Formulas and code. They stay left to right.
+
 ### GitHub sign-in (1)
 **Say:** "We send the user to GitHub. GitHub returns a code, and our server exchanges it for the user's verified email. We never see the GitHub password."
 **They may ask:** *What is `state`?* A random value that must come back unchanged. It proves that the answer belongs to our request.

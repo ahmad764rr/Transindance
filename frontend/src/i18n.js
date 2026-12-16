@@ -1,5 +1,7 @@
 // Languages. The English text is the key, so t("Save") shows "Save", "حفظ" or "Enregistrer".
 // English needs no file. Each other language has one JSON file in src/locales.
+import leftToRight from "bootstrap/dist/css/bootstrap.min.css?url";
+import rightToLeft from "bootstrap/dist/css/bootstrap.rtl.min.css?url";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import ar from "./locales/ar.json";
@@ -7,6 +9,14 @@ import fr from "./locales/fr.json";
 
 export const LANGUAGES = [["en", "English"], ["ar", "العربية"], ["fr", "Français"]];
 const STORAGE_KEY = "labtrace.language";
+
+export const isRtl = () => i18n.language === "ar";
+
+// Bootstrap ships a mirrored copy of its styles for right-to-left languages. We load one of the two.
+// It goes first in the page, so that our own styles.css can still override it.
+const bootstrap = document.createElement("link");
+bootstrap.rel = "stylesheet";
+document.head.prepend(bootstrap);
 
 function firstLanguage() {
   let saved = null;
@@ -17,6 +27,9 @@ function firstLanguage() {
 
 i18n.on("languageChanged", (language) => {
   document.documentElement.lang = language;     // Screen readers choose their voice from this
+  document.documentElement.dir = isRtl() ? "rtl" : "ltr";
+  const styles = isRtl() ? rightToLeft : leftToRight;
+  if (bootstrap.getAttribute("href") !== styles) bootstrap.href = styles;
   try { localStorage.setItem(STORAGE_KEY, language); } catch { /* The choice then lasts for this visit */ }
 });
 

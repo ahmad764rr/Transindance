@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Col, Form, Row } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
 import { Bar, Line, Pie, Scatter } from "react-chartjs-2";
+import { isRtl } from "./i18n.js";
 import { Empty } from "./ui.jsx";
 
 Chart.register(...registerables);
@@ -21,8 +22,8 @@ export function CountChart({ type, rows, label }) {
   };
   const options = {
     maintainAspectRatio: false, animation: false,
-    plugins: { legend: { display: type === "pie", position: "right" } },
-    scales: type === "pie" ? {} : { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { ticks: { maxTicksLimit: 8 } } },
+    plugins: { legend: { display: type === "pie", position: isRtl() ? "left" : "right", rtl: isRtl() }, tooltip: { rtl: isRtl() } },
+    scales: type === "pie" ? {} : { y: { position: isRtl() ? "right" : "left", beginAtZero: true, ticks: { precision: 0 } }, x: { reverse: isRtl(), ticks: { maxTicksLimit: 8 } } },
   };
   return <div className="chart"><Drawing data={data} options={options} aria-label={`${label}: ${rows.filter((row) => row.count).map((row) => `${row.label} ${row.count}`).join(", ")}`} role="img" /></div>;
 }
@@ -49,7 +50,7 @@ export function Plot({ sets, onAxes }) {
             </Form.Select></Col>
         ))}
       </Row>
-      <div className="chart"><Scatter data={data} options={{ maintainAspectRatio: false, animation: false, scales: { x: axis(x), y: axis(y) } }}
+      <div className="chart"><Scatter data={data} options={{ maintainAspectRatio: false, animation: false, plugins: { legend: { rtl: isRtl() }, tooltip: { rtl: isRtl() } }, scales: { x: axis(x), y: axis(y) } }}
         role="img" aria-label={t("{{y}} against {{x}}", { y, x }) + ": " + sets.map((set) => set.name).join(", ")} /></div>
       {onAxes?.(x, y)}
     </>
