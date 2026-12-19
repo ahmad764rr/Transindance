@@ -2,6 +2,8 @@
 
 # LabTrace
 
+**[Evaluation guide · 28 questions, answers and live demos](#evaluation-guide)**
+
 ## Description
 
 **LabTrace is a shared research notebook that tells a team what to recheck when something changes.**
@@ -207,6 +209,141 @@ These are the assigned areas and the engineering problems each owner should veri
 - **hnisirat** — Trace an owner changing a member to viewer. Check how an open event stream refreshes permissions and how a removed member receives the final notification.
 - **oalhoora** — Trace sign-in, administrator actions and file access. Check that an invalid upload leaves no partial record, and that a removed photo survives in its historical revision while disappearing from the current notebook.
 - **ahramada** — Trace indirect dependencies from a paper through a proof to a lemma. Verify that checks expire after a new source revision. Compare the dashboard with its CSV and explain why demo accounts and their data need a single transaction.
+
+## Evaluation guide
+
+Follow the [42 EvalHub sheet](https://www.42evalhub.com/common/fttranscendence) in order. These are rehearsal questions in our own words. Use the assigned subject and the evaluator's live sheet for grading. Read the short answers, then demonstrate the evidence.
+
+[Team](#team-checks) · [Deployment](#general-requirements) · [Technical checks](#technical-requirements) · [Modules](#module-demonstrations) · [Code](#code-quality) · [Functionality](#functionality) · [Score](#final-verification)
+
+**Before sharing the screen** prepare a disposable demo installation using [the instructions](#run-the-project) with `LABTRACE_DEMO=1` and an administrator configured. Keep passwords private. Use Chrome normally for `demo@labtrace.test`, Incognito for `omar@labtrace.test` and another profile for the administrator. All three use **https://localhost:8443**. Two ordinary tabs share a session. Use a temporary workspace and spare accounts for deletion tests.
+
+### Team checks
+
+**1. Is everyone here?** All four members listed in [Team Information](#team-information) must attend. Stop if someone is absent.
+
+**2. What did each person build?** Each person should give their role, a specific change, a problem and its fix, then open their own diff. These prompts follow the assigned responsibilities. Use only contributions you can substantiate.
+
+| Speaker | Question to rehearse | What to explain and show |
+|---|---|---|
+| zal-qais · Product Owner | How do we stop an old edit overwriting new work? | Open [RecordForm](frontend/src/RecordForm.jsx) and [records.py](backend/records.py). The form carries the starting revision. A stale save receives HTTP 409. |
+| hnisirat · Project Manager | How does a teammate learn that access changed? | Change a role in [Settings](frontend/src/Settings.jsx). Trace the membership update in [workspaces.py](backend/workspaces.py) and refresh in [App](frontend/src/App.jsx). |
+| oalhoora · Developer | What happens if an upload fails? | Show [file checks](backend/files.py) and the [invalid record test](backend/tests/test_app.py). A rejected save must leave no partial record. |
+| ahramada · Technical Lead | How can a paper depend on a lemma it never cites directly? | Draw paper → proof → lemma. Trace the queue in [dependencies.py](backend/dependencies.py) and explain why checking one revision cannot approve future changes. |
+
+**3. Where is each required README item?** Open [Description](#description), [Team Information](#team-information), [Project Management](#project-management), [Technical Stack](#technical-stack), [Database Schema](#database-schema), [Features List](#features-list), [Modules](#modules) and [Individual Contributions](#individual-contributions). Verify the owners and process against actual work.
+
+**4. Can two people explain the same system?** One person can say “LabTrace tells a lab which results to revisit after a source changes. A paper can become outdated even when nobody edits it.” A second can explain “React shows the notebook, Flask checks who can change it, and SQLite keeps each version and its citations.” Both should describe the same real example of how a task was assigned, discussed, reviewed and integrated.
+
+**5. How can we verify teamwork in Git?** Run these in the repository being graded. Check authors, meaningful messages and distribution. Each member should open one substantive change and explain how it connects to someone else's feature.
+
+```sh
+git shortlog -sn HEAD
+git log -25 --format='%h %an %s' --stat
+git log --oneline -- backend/dependencies.py
+```
+
+Use `git show <commit>` with a real hash. If history is incomplete, explain the gap and provide genuine review or pairing evidence. The assignments alone cannot prove authorship.
+
+### General requirements
+
+**6. Where are the three parts?** [React](frontend/src/App.jsx) renders the browser interface. [Flask](backend/app.py) serves the API and built assets. [SQLAlchemy models](backend/models.py) map to SQLite in persistent storage. Have different speakers follow one record from the editor to a saved revision and reload it.
+
+**7. Can one command deploy everything?** With the local environment prepared, run `docker compose up --build`. In a second terminal run `docker compose ps`. Look for a healthy `app` and running `https` service, then open the sign-in page. The [Dockerfile](Dockerfile) builds React first and copies its output into the Python image. SQLite runs inside the app, so two services cover three components.
+
+**8. Does current stable Chrome run cleanly?** Open DevTools → Console, enable Preserve log, reload, sign in, save a record and open the dashboard. Inspect warnings and errors, including those on first load. Investigate any failures and explain any third-party warning.
+
+**9. Where are the legal pages?** From sign-in, open [Privacy Policy](https://localhost:8443/privacy) and [Terms of Service](https://localhost:8443/terms). Explain what data the notebook holds and what users are responsible for. Check both pages while signed out. Missing or placeholder content can stop the evaluation. See [Legal.jsx](frontend/src/Legal.jsx).
+
+### Technical requirements
+
+**10. Can people use it on different screens?** Demonstrate desktop and a 390 px mobile viewport. Navigate, search, edit, read a chart and submit a form. Check labels, keyboard focus, readable controls and horizontal overflow.
+
+**11. What provides responsive styling?** [main.jsx](frontend/src/main.jsx) imports Bootstrap. [SignIn.jsx](frontend/src/SignIn.jsx) uses React Bootstrap’s `Row` and `Col md={6}`. Two half-width columns stack on small screens. Resize to demonstrate the breakpoint.
+
+**12. How are credentials kept out of Git?** Compose reads local settings from `.env`. The tracked example documents the keys. Run these checks without displaying any values.
+
+```sh
+test -f .env && echo 'Local configuration present'
+git check-ignore -v .env
+git ls-files -- .env .env.example
+```
+
+Expect an ignore rule and only `.env.example` in the tracked list. Review tracked files and history privately for secrets. These commands alone cannot prove the whole history is clean.
+
+**13. How do the tables relate?** Use the [diagram](#database-schema). A membership joins a user to a workspace and stores their role. A record has many revisions identified by record ID and revision number. A citation joins two exact revisions, so editing the source preserves what the author originally read.
+
+**14. How does sign-in work?** Register a spare email, log out, try an incorrect password and then the correct one. [accounts.py](backend/accounts.py) uses Werkzeug’s salted scrypt hashes. The salt makes equal passwords produce different stored values. Login verifies the supplied password against the stored hash. Show the session cookie flags in [app.py](backend/app.py) without exposing the cookie.
+
+**15. What happens with invalid input?** Try blank required fields, malformed email, a short password, duplicate signup and an oversized file. Show client checks in [ui.jsx](frontend/src/ui.jsx) and independent server checks in [helpers.py](backend/helpers.py). Test each form, including settings, comments and admin edits. Use harmless text such as `O'Brien` and `<b>sample</b>` in a plain-text field. Verify quotes remain data and markup stays inert. Explain bound ORM parameters and React text escaping. Show the failed-save test and confirm no partial data appears.
+
+**16. Where does encryption end?** Inspect Network for HTTPS on the page, API, downloads and event stream. [Compose](compose.yaml) exposes loopback port 8443. [Caddy](Caddyfile) terminates TLS and proxies over HTTP to `app:8000` inside Docker. The internal hop is unencrypted. If the evaluator requires TLS there too, flag this gap. Use the Compose deployment for the demonstration.
+
+### Module demonstrations
+
+**17. How many points are we claiming?** The [module table](#modules) lists six majors and five minors. That gives **12 + 5 = 17 possible points**. For each row below, check the subject requirements, prerequisites, live result and explanation before counting it. Incomplete modules earn zero. No game modules are claimed.
+
+**18. Can we demonstrate each major independently?**
+
+| Major · 2 each | What to say | What to show |
+|---|---|---|
+| Frameworks | React owns the editor state. Flask validates the submitted record and writes a revision. | Save a record, inspect the request in Network, open [records.py](backend/records.py) and reload the saved version. |
+| Real time | Writes use ordinary requests. Server-Sent Events push change signals to browsers, which refresh their data. | Open the same record in both sessions. Comment in one and watch the other update without reloading. Take one browser offline, reconnect and repeat. Show [live.py](backend/live.py) and the EventSource in App. |
+| Organizations | A workspace groups its own records and members. | Create a temporary lab, add the second user, rename it, create and edit a record, remove the member and verify loss of access. Delete the temporary lab after the other demos. |
+| Permissions | Site administrators manage accounts. Workspace owners control membership. Editors can write and viewers can read. The server checks the role. | Create, inspect, edit and delete a spare account in Accounts. Change an editor to viewer while their editor is open. Verify the restricted UI and show `test_roles` for server enforcement. Restore editor access. |
+| Analytics | Filters let us compare contributions over a chosen period. | In [Dashboard](frontend/src/Dashboard.jsx), filter by member and dates, inspect line, bar and pie charts, then add a matching record in the other session. Compare the refreshed figures with Export CSV. Save as PDF opens the print dialog. |
+| Dependency check | A revision can affect work several citations away. | Follow question 20. Show the indirect path and prove that a new change invalidates a previous check. |
+
+**19. Can we demonstrate each minor independently?**
+
+| Minor · 1 each | Action and expected evidence |
+|---|---|
+| ORM | Open [models.py](backend/models.py). Follow Record → Revision → Citation. Show how a failed write rolls back in `test_invalid_record_does_not_leave_partial_data`. |
+| Search | Prepare 16 or more records in one workspace. Search a title, filter by project, type and date, reverse the order, then clear filters. Show page 2 after the first 15 results. Changing a filter returns to page 1. |
+| Files | Upload CSV and image files. Show progress, preview and download. Try a malformed file and one over 5 MiB. [files.py](backend/files.py) allows up to three per upload. Remove a photo, compare old and new revisions, then verify a removed member cannot fetch it. |
+| Notifications | With two members in the same lab, create, edit and delete an uncited test record. Inspect the other member’s inbox after each action. Mark a notification read and reload to verify persistence. See [notifications.py](backend/notifications.py). |
+| GitHub OAuth | Configure both GitHub settings and the [callback](#rehearse-on-linux). Use a GitHub account with a verified email unused by a local account. Authorize, return to the app, sign out and sign in again. A mock test alone earns no live demonstration credit. |
+
+**20. Why does dependency checking merit a custom major?** A normal edit history tells us what changed. Our graph answers a different question, “Which conclusions used the old evidence?” It combines versioned foreign keys, traversal, review state and a visual explanation.
+
+1. Open **Mathematics Notebook → Dependencies**. Find **Pairing lemma**, **Pairing proof** and the paper. The proof used an older lemma. The paper used that proof.
+2. Open [find_outdated_sources](backend/dependencies.py). Start at a current revision, enqueue its cited revisions and compare each cited number with the current one. A visited set keyed by record and version avoids repeated work along shared paths.
+3. Compare the versions and save a review note. The check identifies the dependent revision, cited revision and latest source revision.
+4. Edit the lemma again. The latest number changes, so the previous check no longer covers this comparison. Show the new pending review. A human decides whether the mathematics still holds.
+
+### Code quality
+
+**21. How is the code organized?** Follow [RecordForm](frontend/src/RecordForm.jsx) → [API helper](frontend/src/api.js) → [record routes](backend/records.py) → [models](backend/models.py) → [tests](backend/tests/test_app.py). Show one shared validation helper and compare two routes for consistent naming and error handling.
+
+**22. What trade-offs did we make?** SQLite keeps deployment small but serializes writes. SSE suits one-way updates because edits already use HTTP, though open streams consume server capacity. A revision number catches conflicting edits without locking a form while somebody types. The second editor must reconcile the changes manually.
+
+**23. Where is the evidence of integration?** Have a second speaker trace the first speaker’s feature across a boundary. For example, explain how a membership change affects both the event stream and attachment access. Connect the explanation to real commits, reviews and the feature owners.
+
+### Functionality
+
+**24. What if two users edit at once?** With two editors, open the same revision before either saves. Save in window A, then submit B’s older draft. Expect a conflict instead of silent data loss. Copy B’s edits, reopen the latest revision, merge manually and save. Confirm both sessions can continue, the history is intact and neither browser crashes.
+
+**25. What did we learn, and what makes the project useful?** Show how one corrected lemma creates two review tasks even though only the proof cites it directly. Explain the difference between storing history and tracking consequences. Each member should add one real lesson from implementing or testing the system.
+
+### Final verification
+
+**26. Did we reach 14 validated points?** Count only successful demonstrations. Record the accepted module names first, then calculate `2 × accepted majors + accepted minors`.
+
+| Accepted majors | Accepted minors | Points | Interpretation |
+|---:|---:|---:|---|
+| 6 | 5 | 17 | Three points above threshold |
+| 5 | 4 | 14 | Exactly enough if the custom major and OAuth are excluded |
+| 5 | 3 | 13 | Below threshold |
+
+**27. Is the whole submission ready?** Check mandatory behavior, Chrome, legal pages, security, the actual team history, each member’s explanation, README accuracy and the subject requirements. A score of 14 alone cannot establish a pass. Run the regression tests from the repository root against the running Compose installation.
+
+```sh
+docker compose exec -T app python -m unittest discover -s tests -v
+```
+
+Use [the local command](#run-the-tests) outside Docker. The suite covers conflicts, roles, files, search, notifications, dependency tracking, login, administration and interrupted demo setup. Browser behavior and external authorization still require live checks.
+
+**28. When does bonus count?** Only after the entire mandatory part works, including recovery from bad input. Demonstrate each extra module against the same standard and explain its value. Count two per extra major and one per extra minor, capped at five. With the current 17-point claim the ceiling is **three extra points**.
 
 ## Known Limitations
 
