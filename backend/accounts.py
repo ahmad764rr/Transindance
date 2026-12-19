@@ -49,7 +49,7 @@ def create_user(data, role="member"):
     user = User(name=text(data, "name", 80), email=email, site_role=role,
                 password_hash=generate_password_hash(password))
     db.session.add(user)
-    db.session.commit()
+    db.session.flush()  # Caller commits the whole operation, including related rows.
     return user
 
 
@@ -61,7 +61,9 @@ def current_session():
 
 @routes.post("/api/signup")
 def signup():
-    sign_in(create_user(json_body()))
+    user = create_user(json_body())
+    db.session.commit()
+    sign_in(user)
     return {"ok": True}, 201
 
 

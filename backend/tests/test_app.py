@@ -56,6 +56,28 @@ class LabTraceTest(unittest.TestCase):
         return [(item["record"], item["source"], item["via"])
                 for item in self.owner.get(self.path("catalog")).json["changes"] if not item["check"]]
 
+    def test_invalid_record_does_not_leave_partial_data(self):
+        for invalid in ({"title": "  "}, {"kind": []}, {"inputs": "123456789012345678901@1"},
+                        {"performed_on": "2026-02-30"}):
+            response = self.owner.post(self.path("records"), json=self.form(**invalid))
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.owner.get(self.path("records")).json["total"], 0)
+
+    def test_simultaneous_revisions(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        url = f"/api/records/{self.record()}"
+        start = Barrier(2, timeout=5)
+
+        def save(client, title):
+            start.wait()
+            return client.put(url, json=self.form(title, revision=1)).status_code
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(save, [self.owner, self.editor], ["Owner", "Editor"]))
+        self.assertCountEqual(results, [200, 409])
+        self.assertEqual(self.owner.get(url).json["title"], ["Owner", "Editor"][results.index(200)])
+
     def test_roles(self):
         outsider = self.person("outsider")
         self.assertEqual(outsider.get(self.path("records")).status_code, 404)

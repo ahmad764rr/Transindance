@@ -102,6 +102,7 @@ def create_first_admin():
     email, password = os.getenv("LABTRACE_ADMIN_EMAIL"), os.getenv("LABTRACE_ADMIN_PASSWORD")
     if email and password and not db.session.scalar(select(User).where(User.email == email.lower())):
         accounts.create_user({"name": "Administrator", "email": email, "password": password}, "admin")
+        db.session.commit()
 
 
 if __name__ == "__main__":

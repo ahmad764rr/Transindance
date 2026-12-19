@@ -35,6 +35,13 @@ export function ActionForm({ onSubmit, submit, variant = "primary", reset = fals
   async function send(event) {
     event.preventDefault();
     const form = event.currentTarget;
+    for (const field of form.querySelectorAll("input[required], textarea[required]")) {
+      if (field.type !== "password" && !field.value.trim()) {
+        setError("Enter a value for " + (field.labels?.[0]?.textContent || field.name) + ".");
+        field.focus();
+        return;
+      }
+    }
     setBusy(true);
     setError("");
     try {

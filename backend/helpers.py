@@ -43,7 +43,7 @@ def text(data, key, limit, required=True, strip=True):
 
 def choice(data, key, options):
     value = data.get(key)
-    if value not in options:
+    if not isinstance(value, str) or value not in options:
         fail(400, f"Choose one of: {', '.join(options)}.")
     return value
 
@@ -52,7 +52,7 @@ def iso_date(value):
     try:
         if date.fromisoformat(value).isoformat() == value:
             return value
-    except ValueError:
+    except (TypeError, ValueError):
         pass
     fail(400, "Use a valid date in YYYY-MM-DD format.")
 
@@ -61,7 +61,7 @@ def find_revision(workspace_id, reference):
     """Turn a reference such as "12@3" (record 12, revision 3) into a Revision of this workspace."""
     record_id, _, number = str(reference).partition("@")
     revision = None
-    if record_id.isdecimal() and number.isdecimal() and len(reference) < 30:
+    if record_id.isdecimal() and number.isdecimal() and max(len(record_id), len(number)) <= 18:
         revision = db.session.get(Revision, (int(record_id), int(number)))
     if not revision or revision.record.workspace_id != workspace_id:
         fail(400, "Choose a record revision from this workspace.")

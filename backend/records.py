@@ -73,6 +73,7 @@ def summary_json(record):
     return {"id": record.id, "author": record.author.name, "kind": latest.kind, "title": latest.title,
             "project": latest.project, "performed_on": latest.performed_on, "problem": latest.problem,
             "results": latest.results, "comment_count": len(record.comments),
+            "cover_id": next((f.id for f in record.attachments if f.photo_type and not f.removed_revision), None),
             "file_count": sum(not file.removed_revision for file in record.attachments)}
 
 

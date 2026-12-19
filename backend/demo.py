@@ -207,7 +207,8 @@ def seed_motor(maya, omar):
         **shared, "kind": "Decision", "method": "Compare runs A, B and C.",
         "results": "Use controller B. It meets the overshoot target with and without load."})
     compare(workspace, maya, "Baseline vs tuned", baseline, tuned, "Controller B overshoots less and settles sooner.")
-    picture = db.session.scalar(select(Attachment).where(Attachment.name == "encoder.jpg"))
+    picture = db.session.scalar(select(Attachment).where(
+        Attachment.record_id == tuned.id, Attachment.name == "encoder.jpg"))
     pin = PhotoNote(attachment_id=picture.id, author_id=maya.id, x=81, y=44, note="This encoder measures the speed.")
     db.session.add(pin)
     db.session.flush()

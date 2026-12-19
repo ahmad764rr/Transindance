@@ -1,4 +1,4 @@
-*This project has been created as part of the 42 curriculum by <login1>, <login2>, <login3>, <login4>.*
+*This project has been created as part of the 42 curriculum by zal-qais, hnisirat, oalhoora, ahramada.*
 
 # LabTrace
 
@@ -22,7 +22,7 @@ Key features:
 
 ### Requirements
 
-Docker with Docker Compose, and the latest Google Chrome. Nothing else needs to be installed.
+Docker with Docker Compose v2 supporting `--wait`, and the latest Google Chrome. Nothing else needs to be installed.
 
 ### Run the project
 
@@ -42,6 +42,12 @@ docker compose cp https:/data/caddy/pki/authorities/local/root.crt labtrace-root
 ```
 
 With `LABTRACE_DEMO=1`, LabTrace creates three sample workspaces. Sign in as `demo@labtrace.test` or `omar@labtrace.test` with the `LABTRACE_DEMO_PASSWORD` from your `.env`. All sample measurements are synthetic and the photos are AI-generated illustrations.
+
+### Rehearse on Linux
+
+With port 8443 free, run `sh docs/rehearse.sh` in a private terminal. This creates a separate Compose project with new volumes, runs the backend tests and prints temporary demo and administrator passwords. Keep the printed stop command. Existing installations keep their own data. See the [module walkthrough](docs/DEFENSE.md).
+
+For the regular installation, set a persistent random `LABTRACE_SECRET_KEY`. Use distinct admin and demo email addresses and passwords of at least 10 characters. Existing accounts retain their original passwords. To enable GitHub OAuth, set both GitHub variables and register `https://localhost:8443/auth/github/callback`. Keep credentials out of Git.
 
 ### Develop without Docker
 
@@ -63,22 +69,18 @@ python -m unittest discover -s backend/tests
 
 ## Team Information
 
-> **TO COMPLETE BY THE TEAM.** Replace every `<...>` with the truth before submitting, then delete this line.
-
-| Login | Role | Responsibilities |
+| Login | Role | Responsibility |
 |---|---|---|
-| `<login1>` | `<Product Owner + Developer>` | `<...>` |
-| `<login2>` | `<Project Manager + Developer>` | `<...>` |
-| `<login3>` | `<Technical Lead + Developer>` | `<...>` |
-| `<login4>` | `<Developer>` | `<...>` |
+| zal-qais | Product Owner and Developer | Define the notebook workflow and acceptance criteria for research records and search. |
+| hnisirat | Project Manager and Developer | Coordinate integration and verify workspace membership, collaboration and notifications. |
+| oalhoora | Developer | Maintain authentication, administration, upload validation and attachment access. |
+| ahramada | Technical Lead and Developer | Coordinate API and database design, integration, analytics, dependency tracking and deployment. |
 
 ## Project Management
 
-> **TO COMPLETE BY THE TEAM.**
+The work plan groups each feature with a developer who can trace it from the screen to the database. Use the tables below to assign changes, track open issues in GitHub and discuss implementation in pull requests. Before merging, a second member should reproduce the change, run the tests and check the affected module with its owner. Use the [defense checklist](docs/DEFENSE.md) together before submission.
 
-- **How we organized the work:** `<meetings, how often, how tasks were divided>`
-- **Tools:** `<GitHub Issues, Trello...>`
-- **Communication:** `<Discord, WhatsApp...>`
+The assignments describe responsibility for the current version. Each member should document their actual implementation, communication channels and review evidence before submission.
 
 ## Technical Stack
 
@@ -144,44 +146,40 @@ erDiagram
 
 ## Features List
 
-> **TO COMPLETE BY THE TEAM:** the last column.
-
-| Feature | What it does | Code | Made by |
+| Feature | What it does | Code | Assigned owner |
 |---|---|---|---|
-| Accounts | Sign-up, sign-in, GitHub sign-in, login limit | `accounts.py`, `SignIn.jsx` | `<...>` |
-| Site administration | Create, read, update and delete accounts | `accounts.py`, `Accounts.jsx` | `<...>` |
-| Workspaces and roles | Create, rename, delete, invite, change roles | `workspaces.py`, `Settings.jsx` | `<...>` |
-| Records and revisions | Write, edit, compare versions, delete | `records.py`, `RecordPage.jsx`, `RecordForm.jsx` | `<...>` |
-| Search | Text, filters, sorting, pages | `records.py`, `Notebook.jsx` | `<...>` |
-| Files | Upload, checks, preview, removal, photo notes | `files.py`, `Attachments.jsx` | `<...>` |
-| Mathematics | LaTeX editor and reader | `Latex.jsx`, `Mathematics.jsx` | `<...>` |
-| Dependency check | Map and list of work to recheck | `dependencies.py`, `Dependencies.jsx` | `<...>` |
-| Live updates | Changes appear in every open browser | `live.py`, `App.jsx` | `<...>` |
-| Notifications | A list and live messages about teammates' changes | `notifications.py`, `helpers.py`, `Notifications.jsx` | `<...>` |
-| Comparison | Two records on one chart | `reviews.py`, `Compare.jsx` | `<...>` |
-| Team | Questions, answers and reviews | `reviews.py`, `Team.jsx` | `<...>` |
-| Equipment log | Calibration, issues and maintenance | `reviews.py`, `Equipment.jsx` | `<...>` |
-| Dashboard | Charts, filters, CSV and PDF | `dashboard.py`, `Dashboard.jsx` | `<...>` |
+| Accounts | Sign-up, sign-in, GitHub sign-in, login limit | `accounts.py`, `SignIn.jsx` | oalhoora |
+| Site administration | Create, read, update and delete accounts | `accounts.py`, `Accounts.jsx` | oalhoora |
+| Workspaces and roles | Create, rename, delete, invite, change roles | `workspaces.py`, `Settings.jsx` | hnisirat |
+| Records and revisions | Write, edit, compare versions, delete | `records.py`, `RecordPage.jsx`, `RecordForm.jsx` | zal-qais |
+| Search | Text, filters, sorting, pages | `records.py`, `Notebook.jsx` | zal-qais |
+| Files | Upload, checks, preview, removal, photo notes | `files.py`, `Attachments.jsx` | oalhoora |
+| Mathematics | LaTeX editor and reader | `Latex.jsx`, `Mathematics.jsx` | zal-qais |
+| Dependency check | Map and list of work to recheck | `dependencies.py`, `Dependencies.jsx` | ahramada |
+| Live updates | Changes appear in every open browser | `live.py`, `App.jsx` | hnisirat |
+| Notifications | A list and live messages about teammates' changes | `notifications.py`, `helpers.py`, `Notifications.jsx` | hnisirat |
+| Comparison | Two records on one chart | `reviews.py`, `Compare.jsx` | ahramada |
+| Team | Questions, answers and reviews | `reviews.py`, `Team.jsx` | hnisirat |
+| Equipment log | Calibration, issues and maintenance | `reviews.py`, `Equipment.jsx` | zal-qais |
+| Dashboard | Charts, filters, CSV and PDF | `dashboard.py`, `Dashboard.jsx` | ahramada |
 
 ## Modules
 
-**Total: 17 points** (6 Major × 2 + 5 Minor × 1).
+**Target of 17 points subject to evaluation** (6 Major × 2 + 5 Minor × 1).
 
-> **TO COMPLETE BY THE TEAM:** the last column.
-
-| Module | Points | Why we chose it | How it works | Made by |
+| Module | Points | Why we chose it | How it works | Assigned owner |
 |---|---:|---|---|---|
-| Frontend and backend frameworks (Major) | 2 | A structured base for both sides | React and Flask | `<...>` |
-| Real-time features (Major) | 2 | Teammates must see changes at once | Server-Sent Events, with automatic reconnection | `<...>` |
-| Organization system (Major) | 2 | Each laboratory needs its own space | Workspaces: create, edit, delete, add and remove members | `<...>` |
-| Advanced permissions (Major) | 2 | Not everyone may change research | Administrators manage accounts. Owners, editors and viewers have different views and actions | `<...>` |
-| Advanced analytics dashboard (Major) | 2 | Shows activity and open work | Line, pie and bar charts, date and member filters, live updates, CSV and PDF export | `<...>` |
-| Custom: dependency check (Major) | 2 | The central idea of the project | See below | `<...>` |
-| ORM (Minor) | 1 | Safe and readable database code | SQLAlchemy models with foreign keys | `<...>` |
-| Advanced search (Minor) | 1 | Research must be easy to find again | Text search, filters (project, type, dates, author, bookmarks), sorting, pagination | `<...>` |
-| File upload and management (Minor) | 1 | Results need their evidence | Type, size and content checks, progress bar, preview, access control, removal | `<...>` |
-| Notifications (Minor) | 1 | Teammates must not miss a change | Every creation, update and deletion in a workspace notifies its other members, in a list and as a live message | `<...>` |
-| OAuth 2.0 (Minor) | 1 | Sign in without another password | GitHub, with a verified email | `<...>` |
+| Frontend and backend frameworks (Major) | 2 | A structured base for both sides | React and Flask | ahramada |
+| Real-time features (Major) | 2 | Teammates must see changes at once | Server-Sent Events, with automatic reconnection | hnisirat |
+| Organization system (Major) | 2 | Each laboratory needs its own space | Workspaces: create, edit, delete, add and remove members | hnisirat |
+| Advanced permissions (Major) | 2 | Not everyone may change research | Administrators manage accounts. Owners, editors and viewers have different views and actions | oalhoora |
+| Advanced analytics dashboard (Major) | 2 | Shows activity and open work | Line, pie and bar charts, date and member filters, live updates, CSV and PDF export | ahramada |
+| Custom: dependency check (Major) | 2 | The central idea of the project | See below | ahramada |
+| ORM (Minor) | 1 | Safe and readable database code | SQLAlchemy models with foreign keys | ahramada |
+| Advanced search (Minor) | 1 | Research must be easy to find again | Text search, filters (project, type, dates, author, bookmarks), sorting, pagination | zal-qais |
+| File upload and management (Minor) | 1 | Results need their evidence | Type, size and content checks, progress bar, preview, access control, removal | oalhoora |
+| Notifications (Minor) | 1 | Teammates must not miss a change | Every creation, update and deletion in a workspace notifies its other members, in a list and as a live message | hnisirat |
+| OAuth 2.0 (Minor) | 1 | Sign in without another password | GitHub, with a verified email | oalhoora |
 
 ### Custom module: dependency check
 
@@ -203,12 +201,12 @@ erDiagram
 
 ## Individual Contributions
 
-> **TO COMPLETE BY EACH MEMBER**, in your own words: what you built, what was difficult and how you solved it.
+These are the assigned areas and the engineering problems each owner should verify. The feature and module tables identify the corresponding code.
 
-- **`<login1>`:** `<...>`
-- **`<login2>`:** `<...>`
-- **`<login3>`:** `<...>`
-- **`<login4>`:** `<...>`
+- **zal-qais** — Follow a record from the form to its revision history. Check how the editor preserves the original revision number so a stale save cannot overwrite a teammate's update. Verify search pagination with more than 15 records.
+- **hnisirat** — Trace an owner changing a member to viewer. Check how an open event stream refreshes permissions and how a removed member receives the final notification.
+- **oalhoora** — Trace sign-in, administrator actions and file access. Check that an invalid upload leaves no partial record, and that a removed photo survives in its historical revision while disappearing from the current notebook.
+- **ahramada** — Trace indirect dependencies from a paper through a proof to a lemma. Verify that checks expire after a new source revision. Compare the dashboard with its CSV and explain why demo accounts and their data need a single transaction.
 
 ## Known Limitations
 
@@ -230,4 +228,4 @@ erDiagram
 
 AI assistants (Codex and Claude) wrote a large part of the code: the first version, and then its simplification into the present React and Flask structure. They also helped with the sample data, the tests and this document. The sample photos are AI-generated.
 
-> **TO COMPLETE BY THE TEAM:** what you wrote or changed yourselves, and how you reviewed and tested the AI's work.
+Codex also assisted with transaction handling, notebook photo previews, validation, the evaluation checklist and regression tests. The tests use temporary databases. The OAuth test simulates GitHub responses and requires a separate live check.

@@ -77,6 +77,10 @@ function RecordCard({ record, workspaceId }) {
   return (
     <Card className="mb-2 position-relative">
       <Card.Body>
+        {record.cover_id && (
+          <img className="float-end ms-2 rounded object-fit-cover" width="72" height="72"
+            src={`/api/attachments/${record.cover_id}/photo`} alt="" loading="lazy" />
+        )}
         <Badge bg="primary" className="me-2">{record.kind}</Badge>
         <span className="text-secondary small">{record.project} · {showDate(record.performed_on)}</span>
         <h2 className="h5 mt-2 mb-1">
